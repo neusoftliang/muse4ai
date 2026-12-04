@@ -97,8 +97,9 @@ describe("AC-ACC-09 — the same unexplained failure 3 times in 15 minutes", () 
     const [A] = await seedAccounts(h, ["Mây"]);
     h.fakeCfg(A).script = [1, 2, 3].map(() => ({ phase: "session" as const, error: "UNKNOWN" as const }));
     const t0 = h.clock.t;
-    await h.coord.checkSession(A);
+    await h.coord.checkSession(A, true);
     expect(h.repo.getAccount(A)).toMatchObject({ state: "cooling_down", stateUntil: t0 + 120_000 });
+    expect(h.logs.find((log) => log.includes("session check failed"))).toContain('"message":');
     h.clock.t += 5 * 60_000;
     await h.coord.checkSession(A);
     expect(h.repo.getAccount(A)).toMatchObject({ state: "cooling_down", stateUntil: h.clock.t + 120_000 });
@@ -109,7 +110,7 @@ describe("AC-ACC-09 — the same unexplained failure 3 times in 15 minutes", () 
     const paused = h.notices.filter((n) => n.kind === "account_paused");
     expect(paused).toHaveLength(1);
     expect(paused[0].title).toBe("Mây đã tạm dừng");
-    expect(paused[0].route).toBe(`/accounts/${A}`);
+    expect(paused[0].route).toBe("/settings/diagnostics");
   });
 
   it("failures more than 15 minutes apart never pause", async () => {

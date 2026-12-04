@@ -6,8 +6,28 @@ import { describe, expect, it } from "vitest";
 import { classifyLoadError, parseQuota } from "../src/main/adapter/muse/driver";
 import { buildMessage, THREAD_PATH_RE } from "../src/main/adapter/muse/selectors";
 import { IpcDispatcher } from "../src/main/ipcHandlers";
+import { readDiagnosticEntries } from "../src/main/logger";
 import { canWriteDir, isInside } from "../src/main/paths";
 import { crc32, makeZip } from "../src/main/zip";
+
+it("the error console reads recent warnings and masks details from persisted logs", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "muse-console-"));
+  try {
+    const file = path.join(dir, "app.log");
+    const row = { ts: "2026-01-01T10:00:00.000Z", scope: "account", msg: "session check failed" };
+    fs.writeFileSync(file, [
+      JSON.stringify({ ...row, level: "info" }),
+      JSON.stringify({ ...row, level: "warn", data: { alias: "Muse A", cls: "UNKNOWN", message: "Timeout for test@example.com", other: "ignored field" } }),
+      '{"level":"error"',
+    ].join("\n"));
+    expect(readDiagnosticEntries([file])).toEqual([{
+      ts: row.ts, scope: row.scope, message: row.msg, level: "warn",
+      details: ["Muse A", "UNKNOWN", "Timeout for ‹email›"],
+    }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("zip (diagnostics bundle)", () => {
   it("crc32 matches the standard check value", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { namesSummary, proxyChoices, proxyUsers, suggestProxy, usedProxyCount } from "../src/shared/proxyShare";
+import { namesSummary, proxyChoices, proxyUsers, suggestProxy, SYSTEM_PROXY_ID, usedProxyCount } from "../src/shared/proxyShare";
 import { makeHarness, seedAccounts, settle, textJob, type Harness } from "./helpers";
 
 // Build 3.2 spec R142–R147 — a proxy may serve several accounts; everyone can see who uses it.
@@ -50,6 +50,21 @@ describe("proxy choices and labels — AC-PRXS-08", () => {
 describe("coordinator with shared proxies", () => {
   let h: Harness;
   afterEach(() => h?.close());
+
+  it("uses one persistent system connection and lets each account switch to a custom proxy", async () => {
+    h = makeHarness();
+    const a = h.coord.addAccount({ alias: "Mây", avatar: 0, proxyId: SYSTEM_PROXY_ID });
+    const b = h.coord.addAccount({ alias: "Gió", avatar: 1, proxyId: SYSTEM_PROXY_ID });
+    expect(h.repo.listProxies()).toMatchObject([{ id: SYSTEM_PROXY_ID, scheme: "system" }]);
+    h.coord.importProxies("127.0.0.1:7890");
+    const custom = h.repo.listProxies().find((proxy) => proxy.id !== SYSTEM_PROXY_ID)!;
+    h.repo.updateProxy(custom.id, { health: "healthy" });
+    await expect(h.coord.setAccountProxy(a.id, custom.id)).resolves.toMatchObject({ changed: true });
+    expect(h.repo.getAccount(a.id)?.proxyId).toBe(custom.id);
+    expect(h.repo.getAccount(b.id)?.proxyId).toBe(SYSTEM_PROXY_ID);
+    expect(() => h.coord.removeProxy(SYSTEM_PROXY_ID)).toThrow();
+    await settle(h);
+  });
 
   it("AC-PRXS-01: a new account may use a proxy another account already uses", async () => {
     h = makeHarness();

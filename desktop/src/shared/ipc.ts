@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { REF_MAX_PER_JOB } from "./constants";
+import { LOCALE_IDS } from "./i18n";
 
 // IPC contract (spec §4.6). The main process validates every payload with these schemas; unknown commands are rejected (AC-SEC-02).
 
@@ -172,6 +173,7 @@ export const COMMANDS = {
   "settings.pickLibraryDir": z.object({}),
   "settings.openDataDir": z.object({}),
   "diagnostics.export": z.object({}),
+  "diagnostics.logs": z.object({}),
   "engine.clearUiChanged": z.object({ site: z.enum(["muse", "vibes"]).optional() }),
 
   // Build 3.3 — update check / download / install and rollback (AC-UPD, AC-RBK). Main re-checks everything.
@@ -254,7 +256,7 @@ export const SETTINGS_VALIDATORS: Record<string, z.ZodTypeAny> = {
   lastRoute: z.string().max(300),
   closeToTrayExplained: z.boolean(),
   extendMaxSteps: z.number().int().min(1).max(60),
-  language: z.enum(["vi", "en"]),
+  language: z.enum(LOCALE_IDS),
   updateCheck: z.boolean(),
 };
 

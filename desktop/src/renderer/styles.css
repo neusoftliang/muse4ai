@@ -93,6 +93,9 @@ body,
 #root {
   height: 100%;
 }
+html[lang="zh-CN"] {
+  --font-sans: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+}
 body {
   margin: 0;
   font-family: var(--font-sans);

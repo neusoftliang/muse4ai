@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { VERIFIED_CAPABILITIES } from "../../../shared/capabilities";
 import { parseTokenAmount, resetLabelToTime } from "../../../shared/quota";
+import { APP_ID, VM_WAKE_WAIT_MS, vmRunning } from "../../../shared/gateway/client";
 import type { CapabilityKey, JobKind, Quota } from "../../../shared/types";
 import { AbortedError, AdapterError, type MediaRef, type MuseAdapter, type ObserveHooks, type ObserveResult, type SubmitHooks, type SubmitResult, type SubmitSpec, sleep, throwIfAborted } from "../types";
 import {
@@ -98,7 +99,7 @@ const READY_FN = `(sel, connecting) => {
   const h = document.querySelector(sel.hydration);
   const body = document.body ? document.body.innerText : "";
   return {
-    ready: document.readyState === "complete" && !!ta && !ta.disabled && (!h || h.getAttribute("data-hatch-shell-hydration-state") === "hydrated") && !body.includes(connecting),
+    ready: document.readyState === "complete" && !!ta && !ta.disabled && !ta.readOnly && ta.getAttribute("aria-disabled") !== "true" && (!h || h.getAttribute("data-hatch-shell-hydration-state") === "hydrated") && !body.includes(connecting),
     login: !ta && !!document.querySelector(sel.loginInput),
     loginText: body.slice(0, 3000),
     hasBody: body.length > 50,
@@ -203,15 +204,26 @@ export class MuseDriver implements MuseAdapter {
     if (!this.onMuse()) await this.load(MUSE.home);
   }
 
-  private async sessionInfo(): Promise<{ status: number; body: Record<string, unknown> | null }> {
+  private async sessionInfo(live = false): Promise<{ status: number; body: Record<string, unknown> | null }> {
     const code = js(
-      `async (api, t) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
-        try { const r = await fetch(api, { credentials: "include", redirect: "manual", signal: c.signal }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
+      `async (api, t, appId) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
+        try { const r = await fetch(api, { credentials: "include", redirect: "manual", signal: c.signal, ...(appId ? { cache: "no-store", headers: { "x-app-id": appId } } : {}) }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
         catch (e) { return { status: 0, body: { error: String(e) } }; } finally { clearTimeout(tm); } }`,
-      MUSE.sessionApi,
+      live ? `${MUSE.sessionApi}?vm_state=live` : MUSE.sessionApi,
       TIMEOUTS.sessionFetch,
+      live ? APP_ID : null,
     );
     return this.page.eval(code, TIMEOUTS.sessionFetch + 3000);
+  }
+
+  private async composerReadyWhenVmUnknown(state: unknown, signal?: AbortSignal): Promise<boolean> {
+    if (typeof state !== "string" || state.toUpperCase() !== "UNKNOWN" || !this.onMuse()) return false;
+    throwIfAborted(signal);
+    const page = await this.page.eval<{ ready: boolean; login: boolean }>(js(READY_FN, SEL, TEXT.connecting)).catch(() => null);
+    throwIfAborted(signal);
+    if (!page?.ready || page.login || !this.onMuse()) return false;
+    this.d.log?.("vm status unknown but web composer is ready");
+    return true;
   }
 
   async checkSession(signal?: AbortSignal): Promise<void> {
@@ -231,7 +243,8 @@ export class MuseDriver implements MuseAdapter {
       // Not proven logged out — treat as transient so a healthy account is not disabled.
       throw new AdapterError("PRE_SUBMIT_TRANSIENT", `Muse chưa sẵn sàng (phiên ${info.status}${info.body?.status ? ` · ${String(info.body.status)}` : ""})`);
     }
-    if (info.body.vm_state !== "RUNNING" && info.body.vm_state !== "DISABLED" && typeof info.body.vm_id === "string") {
+    if (!vmRunning(info.body.vm_state) && info.body.vm_state !== "DISABLED" && typeof info.body.vm_id === "string") {
+      if (await this.composerReadyWhenVmUnknown(info.body.vm_state, signal)) return;
       await this.wake(String(info.body.vm_id), signal);
     }
   }
@@ -245,14 +258,22 @@ export class MuseDriver implements MuseAdapter {
       { vm_id: vmId, retry_count: 0, connect_attempt_id: randomUUID() },
       TIMEOUTS.wakeFetch,
     );
-    await this.page.eval(code, TIMEOUTS.wakeFetch + 3000);
-    const until = this.now() + TIMEOUTS.wakePoll;
+    const wakeStatus = await this.page.eval<number>(code, TIMEOUTS.wakeFetch + 3000);
+    const until = this.now() + VM_WAKE_WAIT_MS;
+    let sessionStatus = 0;
+    let state = "—";
     while (this.now() < until) {
       await this.wait(2000, signal);
-      const s = await this.sessionInfo();
-      if (s.body?.vm_state === "RUNNING") return;
+      const s = await this.sessionInfo(true);
+      sessionStatus = s.status;
+      const observed = s.body?.vm_state;
+      state = typeof observed === "string" && /^[a-z0-9_-]{1,32}$/i.test(observed) ? observed : "—";
+      if (s.status === 200 && state !== "—" && (vmRunning(state) || state === "DISABLED")) return;
+      if (s.status === 401) throw new AdapterError("SESSION_EXPIRED", "Phiên đăng nhập Muse đã hết");
+      if (s.status === 403) throw new AdapterError("CHECKPOINT", "Muse từ chối truy cập (cần xác minh hoặc vùng không hỗ trợ)");
+      if (s.status === 200 && await this.composerReadyWhenVmUnknown(state, signal)) return;
     }
-    throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Máy ảo Muse chưa khởi động xong");
+    throw new AdapterError("PRE_SUBMIT_TRANSIENT", `Máy ảo Muse chưa khởi động xong (wake HTTP ${wakeStatus} · session HTTP ${sessionStatus} · VM ${state})`);
   }
 
   async probeCapabilities(): Promise<Partial<Record<CapabilityKey, boolean>>> {

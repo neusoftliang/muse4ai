@@ -224,7 +224,7 @@ export interface Account {
 export interface Proxy {
   id: string;
   label: string;
-  scheme: ProxyScheme;
+  scheme: ProxyScheme | "system";
   host: string;
   port: number;
   hasAuth: boolean;

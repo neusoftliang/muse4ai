@@ -49,7 +49,7 @@ if (!w.__msg) {
         cursor = 0;
         return { ok: true as const, vmState: r.vmState, woke: r.woke };
       } catch (err) {
-        return failure(err);
+        return { ...failure(err), diagnostics: c.httpDiagnostics() };
       }
     },
     send: async (sessionId: string, items: unknown[], nodeId: string) => ({ stream: await c.sendChat(sessionId, items, nodeId) }),
@@ -76,13 +76,16 @@ if (!w.__msg) {
       return { status: r.status, sessions: r.status === 200 ? normaliseSessionList(r.data) : null, reset: r.reset };
     },
     probe: async () => {
+      const reused = c.isOpen();
+      const diagnostics = () => c.httpDiagnostics().filter((entry) => !reused || entry.stage === "list");
       try {
-        if (!c.isOpen()) await c.connect();
+        if (!reused) await c.connect();
         const r = await c.json("GET", "/api/session/list?limit=1", null, 30_000);
-        return { ok: r.status === 200, status: r.status, step: r.status === 200 ? null : "list", message: r.status === 200 ? "" : `HTTP ${r.status ?? "timeout"}` };
+        c.recordHttp("list", r.status, r.data);
+        return { ok: r.status === 200, status: r.status, step: r.status === 200 ? null : "list", message: r.status === 200 ? "" : `HTTP ${r.status ?? "timeout"}`, diagnostics: diagnostics() };
       } catch (err) {
         const f = failure(err);
-        return { ok: false, status: f.status, step: f.step, message: f.message };
+        return { ok: false, status: f.status, step: f.step, message: f.message, diagnostics: diagnostics() };
       }
     },
     /** Workspace upload step (write/stat/rename/delete under workspace/user/files/ only); replies carry no contents. */

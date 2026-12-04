@@ -212,7 +212,7 @@ export function JobDrawer() {
                   </>
                 )}
                 <dt className="text-ink-2">{t("Nguồn")}</dt>
-                <dd className="text-ink">{job.apiKeyId ? <ApiSourcePill apiKeyId={job.apiKeyId} /> : job.batchId ? t("Hàng loạt") : "Studio"}</dd>
+                <dd className="text-ink">{job.apiKeyId ? <ApiSourcePill apiKeyId={job.apiKeyId} /> : job.batchId ? t("Hàng loạt") : t("Studio")}</dd>
                 <dt className="text-ink-2">{t("Tài khoản")}</dt>
                 <dd className="flex items-center gap-2 text-ink">
                   {acc ? (

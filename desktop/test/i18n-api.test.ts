@@ -29,11 +29,13 @@ describe("AC-I18N-06 REST problem detail language", () => {
     const wrong = rig.gen.slice(0, -2) + "zz";
     const en = await rig.req("GET", "/v1/status", { token: wrong, headers: { "accept-language": "en-US,en;q=0.9" } });
     const vi = await rig.req("GET", "/v1/status", { token: wrong, headers: { "accept-language": "vi-VN" } });
+    const zh = await rig.req("GET", "/v1/status", { token: wrong, headers: { "accept-language": "zh-CN" } });
     const none = await rig.req("GET", "/v1/status", { token: wrong });
     expect(en.json.detail).toBe("Invalid or revoked API key");
     expect(vi.json.detail).toBe("Khoá API sai hoặc đã bị thu hồi");
     expect(none.json.detail).toBe("Khoá API sai hoặc đã bị thu hồi");
-    for (const r of [en, vi, none]) expect(r.json).toMatchObject({ status: 401, code: "invalid_api_key", title: "Invalid API key" });
+    expect(zh.json.detail).toBe("API 密钥无效或已撤销");
+    for (const r of [en, vi, zh, none]) expect(r.json).toMatchObject({ status: 401, code: "invalid_api_key", title: "Invalid API key" });
     setLocale("en");
     const appEn = await rig.req("GET", "/v1/status", { token: wrong });
     expect(appEn.json.detail).toBe("Invalid or revoked API key");

@@ -19,7 +19,7 @@ export const AVATAR_NAMES = ["Mây", "Sương", "Gió", "Nắng", "Mưa", "Sao",
  * catalog entry would also rewrite an account called “Mây” inside stored messages (R121 keeps names verbatim). */
 const AVATAR_NAMES_EN = ["Cloud", "Mist", "Breeze", "Sunny", "Rain", "Star", "Moon", "Blossom"];
 /** Avatar names (labels and suggested account names) in the current UI language. */
-export const avatarNames = (): string[] => (getLocale() === "en" ? AVATAR_NAMES_EN : AVATAR_NAMES);
+export const avatarNames = (): string[] => (getLocale() === "vi" ? AVATAR_NAMES : AVATAR_NAMES_EN);
 
 export const JOB_TONE: Record<JobState, StatusTone> = {
   queued: "neutral",

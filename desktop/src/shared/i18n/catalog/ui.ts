@@ -4,6 +4,31 @@ import type { Catalog } from "../index";
 // Keys are the exact Vietnamese source texts (with {placeholders}); `{n|one|other}` picks the English plural.
 
 export default {
+  "Thông tin": "Info",
+  "Cảnh báo, lỗi và kết quả kiểm tra HTTP gần đây, tự cập nhật khi mở trang này.": "Recent warnings, errors and HTTP checks. This view updates automatically while open.",
+  "Muse HTTP blocked before request": "Muse HTTP was blocked before the request",
+  "Muse HTTP connection failed": "Muse HTTP connection failed",
+  "Muse HTTP probe response": "Muse HTTP check response",
+  "Nhật ký lỗi": "Error console",
+  "Cảnh báo và lỗi gần đây, tự cập nhật khi mở trang này.": "Recent warnings and errors. This view updates automatically while open.",
+  "Làm mới": "Refresh",
+  "Chép nhật ký": "Copy logs",
+  "Đã chép nhật ký lỗi": "Error logs copied",
+  "Không chép được nhật ký lỗi": "Could not copy error logs",
+  "Không đọc được nhật ký lỗi": "Could not read error logs",
+  "Chưa có cảnh báo hoặc lỗi gần đây.": "No recent warnings or errors.",
+  "Đang đọc nhật ký lỗi…": "Reading error logs…",
+  "Cảnh báo": "Warning",
+  "Lỗi@@severity": "Error",
+  "session check failed": "Session check failed",
+  "run ended with error": "Task ended with an error",
+  "Dùng proxy hệ thống": "Use system proxy",
+  "Proxy hệ thống": "System proxy",
+  "Dùng cấu hình mạng hiện tại của máy, không cần nhập địa chỉ proxy.": "Use your computer’s current network settings without entering a proxy address.",
+  "Tài khoản mới mặc định dùng proxy hệ thống. Có thể thêm proxy riêng nếu cần.": "New accounts use the system proxy by default. You can add a separate proxy if needed.",
+  "Studio": "Studio",
+  "Proxy": "Proxy",
+  "API & agent": "API & agent",
   // renderer/screens/Settings.tsx — About card: the product's own sub-title.
   "Cầu nối AI agent — dùng được với Muse": "AI agent bridge — works with Muse",
   // renderer/App.tsx
@@ -725,7 +750,7 @@ export default {
   "Không đọc được": "Unable to read",
   "Muse đổi giao diện": "Muse interface changed",
   "Phiên bản {version} · bản cài thử nghiệm, chưa ký số": "Version {version} · unsigned test build",
-  "Tạo ảnh và video qua Muse trên Windows: nhiều tài khoản, mỗi tài khoản đi qua proxy của nó, hàng chờ bền vững và thư viện trên máy.": "Generate images and videos through Muse on Windows: multiple accounts, each through its own proxy, a persistent queue and a local library.",
+  "Tạo ảnh và video qua Muse: nhiều tài khoản, mỗi tài khoản đi qua proxy của nó, hàng chờ bền vững và thư viện trên máy.": "Generate images and videos through Muse: multiple accounts, each through its own proxy, a persistent queue and a local library.",
   "Cài bản mới": "Install a new version",
   "Chưa có tự cập nhật. Dữ liệu, tài khoản và thư viện được giữ nguyên khi cài đè.": "Automatic updates are not available yet. Installing over the current version preserves your data, accounts and library.",
   "Cách dễ nhất: chạy tệp Muse4AI-…-Setup-win-x64.exe mới và chọn English hoặc Tiếng Việt — bộ cài tự đóng Muse4AI nếu app đang mở. Bộ cài EXE dùng chung trình cài với gói ZIP nên cũng giữ dữ liệu và tự quay lại bản cũ nếu lỗi.":

@@ -19,7 +19,7 @@ function fakeGateway(opts: { handler: Handler; challenge?: boolean; tokenStatus?
       opts.calls?.push({ url, body: init?.body });
       if (url.startsWith("/api/session")) {
         const vm_state = states ? (states.length > 1 ? states.shift()! : states[0]) : "live";
-        return { ok: true, status: 200, json: async () => ({ endpoint_url: "https://vm-123.metaaivm.com", vm_id: "vm-123", vm_state }) };
+        return { ok: true, status: 200, json: async () => ({ status: "assigned", endpoint_url: "https://vm-123.metaaivm.com", vm_id: "vm-123", vm_state }) };
       }
       if (url === "/api/hatch/vm/wake") return { ok: true, status: 200, json: async () => ({}) };
       if (url.startsWith("/api/hatch/token")) return { ok: (opts.tokenStatus ?? 200) === 200, status: opts.tokenStatus ?? 200, json: async () => ({ token: "SECRET-TOKEN" }) };
@@ -107,6 +107,18 @@ function fakeGateway(opts: { handler: Handler; challenge?: boolean; tokenStatus?
 }
 
 describe("Build 2.0 P3a — gateway client (Noise XX over WebCrypto, framed requests)", () => {
+  it("tries the token and real handshake for an assigned VM whose state is UNKNOWN", async () => {
+    const calls: { url: string }[] = [];
+    const client = new GatewayClient(fakeGateway({ handler: () => undefined, vmStates: ["UNKNOWN"], calls }));
+    await expect(client.connect()).resolves.toMatchObject({ vmState: "UNKNOWN", woke: false });
+    expect(client.isOpen()).toBe(true);
+    expect(calls.map(({ url }) => url)).toContain("/api/hatch/token");
+    expect(calls.map(({ url }) => url)).not.toContain("/api/hatch/vm/wake");
+    client.close();
+    const rejected = new GatewayClient(fakeGateway({ handler: () => undefined, vmStates: ["UNKNOWN"], tokenStatus: 401 }));
+    await expect(rejected.connect()).rejects.toMatchObject({ detail: { step: "token", status: 401 } });
+  });
+
   it("connects, sends a JSON request, reassembles a reply larger than one frame", async () => {
     const big = "x".repeat(MAX_FRAME_PAYLOAD * 2 + 123);
     const env = fakeGateway({
@@ -148,6 +160,11 @@ describe("Build 2.0 P3a — gateway client (Noise XX over WebCrypto, framed requ
     const err = await c2.connect().catch((e) => e);
     expect(err).toMatchObject({ reason: "connect_failed", detail: { step: "token", status: 401 } });
     expect(String(err.message) + JSON.stringify(err)).not.toContain("SECRET-TOKEN");
+    expect(c2.httpDiagnostics()).toMatchObject([
+      { stage: "session", status: 200, body: { vm_state: "live", hasEndpoint: true, hasVmId: true } },
+      { stage: "token", status: 401, body: { hasToken: true } },
+    ]);
+    expect(JSON.stringify(c2.httpDiagnostics())).not.toMatch(/SECRET-TOKEN|vm-123|metaaivm\.com/);
   });
 
   it("a file larger than the limit is cut (never buffered past the cap)", async () => {
@@ -278,6 +295,20 @@ describe("Build 2.0 AC-GW-09 — every page reply is schema-checked", () => {
     const direct = new ElectronHttpChannel({ openPage: async () => page({ connect: { ok: true, vmState: null } }, "DIRECT"), script: () => "" });
     await expect(direct.connect()).rejects.toBeInstanceOf(ChannelError);
     await expect(direct.connect()).rejects.toMatchObject({ reason: "proxy" });
+  });
+
+  it("logs the failed HTTP stage and allowlisted response fields from the probe", async () => {
+    const logs: Record<string, unknown>[] = [];
+    const ch = new ElectronHttpChannel({
+      openPage: async () => page({ probe: { ok: false, status: 503, step: "wake", message: "Wake failed", diagnostics: [
+        { stage: "wake", status: 503, attempts: 2, body: { jsonObject: true, code: "VM_UNAVAILABLE", token: "DO-NOT-LOG" } },
+      ] } }),
+      script: () => "",
+      log: (_level, _message, data) => logs.push(data),
+    });
+    await expect(ch.probe()).resolves.toMatchObject({ ok: false });
+    expect(logs[0]).toMatchObject({ step: "wake", status: 503, response: expect.stringContaining("VM_UNAVAILABLE") });
+    expect(JSON.stringify(logs)).not.toContain("DO-NOT-LOG");
   });
 
   it("downloads are streamed: pieces arrive over several pulls, at most 2 files per page at once, lengths are checked", async () => {

@@ -66,3 +66,5 @@ export function usedProxyCount(proxies: readonly { id: string }[], accounts: rea
   const used = new Set(accounts.map((a) => a.proxyId).filter((x): x is string => !!x));
   return proxies.filter((p) => used.has(p.id)).length;
 }
+export const SYSTEM_PROXY_ID = "system-proxy";
+export const SYSTEM_PROXY_LABEL = "Proxy hệ thống";

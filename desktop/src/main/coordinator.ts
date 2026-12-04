@@ -35,7 +35,7 @@ import { parseProxyList, maskIp, type ProxyImportResult } from "../shared/proxyP
 import { redact, registerSecret } from "../shared/redact";
 import { downloadRetryDelay, preSubmitRetryDelay } from "../shared/retry";
 import { capKey, schedule, type SchedAccount } from "../shared/scheduler";
-import { suggestProxy } from "../shared/proxyShare";
+import { SYSTEM_PROXY_ID, suggestProxy } from "../shared/proxyShare";
 import { clampInt, EXEC_DEFAULTS, GLOBAL_CONCURRENCY_RANGE, inRange, MAX_CONCURRENT_RANGE, SELF_CHECK_FIRST_MS, UI_MAX_RANGE, UI_PAGES_RANGE, UI_PAGE_MIN_FREE_BYTES, type ExecMode, type ExecPath, type HttpReason, type BridgeStatus, EXEC_REASON_LABEL } from "../shared/execution";
 import { anyPathSupports, jobNeeds, type AttachmentNeed } from "../shared/pathCapability";
 import { CHAT_ATTACH_MAX, CHAT_ATTACH_TOTAL_MAX, validateChatPrompt } from "../shared/chat";
@@ -642,7 +642,7 @@ export class Coordinator {
     const p = onGenericFailure(cur.failTimes, this.now());
     const a = this.setAccount(id, p);
     if (p.state === "paused" && cur.state !== "paused") {
-      this.d.notify({ kind: "account_paused", title: `${a.alias} đã tạm dừng`, body: `${p.stateNote ?? "Lỗi lặp lại"}. Mở để kiểm tra rồi chạy lại.`, route: `/accounts/${id}` });
+      this.d.notify({ kind: "account_paused", title: `${a.alias} đã tạm dừng`, body: `${p.stateNote ?? "Lỗi lặp lại"}. Mở nhật ký để xem lỗi trước khi chạy lại.`, route: "/settings/diagnostics" });
     }
   }
 
@@ -1575,7 +1575,7 @@ export class Coordinator {
     const notStarted = e instanceof AdapterError && !!e.detail.notStarted;
     const sent = (afterSend || (e instanceof AdapterError && !!e.detail.afterSend)) && !notStarted;
     this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: cls === "ABORT" ? "aborted" : "error", errorClass: cls === "ABORT" ? null : cls, note: message });
-    this.d.log(cls === "ABORT" ? "info" : "warn", "job", "run ended with error", { jobId, accountId, cls, sent, message });
+    this.d.log(cls === "ABORT" ? "info" : "warn", "job", "run ended with error", { jobId, accountId, alias: this.repo.getAccount(accountId)?.alias, cls, sent, message });
     if (job.state === "cancelled" || TERMINAL.has(job.state)) return;
     if (cls === "ABORT") {
       // Aborts come from cancel / batch pause / takeover / account removal; those paths set the final state themselves.
@@ -2099,10 +2099,10 @@ export class Coordinator {
     if (!v.ok) throw new CommandError(v.reason);
     const proxies = this.repo.listProxies();
     // Build 3.2 R143: a proxy another account uses may be chosen on purpose; the automatic pick is only ever an unused one.
-    const proxy = input.proxyId ? proxies.find((p) => p.id === input.proxyId) : suggestProxy(proxies, accounts);
+    const proxy = input.proxyId === SYSTEM_PROXY_ID ? this.systemProxy() : input.proxyId ? proxies.find((p) => p.id === input.proxyId) : suggestProxy(proxies.filter((p) => p.id !== SYSTEM_PROXY_ID), accounts);
     if (!proxy && input.proxyId) throw new CommandError("Không còn proxy này", "not_found");
     if (!proxy) throw new CommandError("Chưa có proxy khoẻ nào trống — nhập proxy trước", "no_proxy");
-    if (proxy.health !== "healthy") throw new CommandError("Proxy chưa được kiểm hoặc đang lỗi", "no_proxy");
+    if (proxy.id !== SYSTEM_PROXY_ID && proxy.health !== "healthy") throw new CommandError("Proxy chưa được kiểm hoặc đang lỗi", "no_proxy");
     const acc = this.repo.insertAccount({ alias: v.value, avatar: input.avatar, proxyId: proxy.id, now: this.now() });
     this.emitAccount(acc.id);
     return this.accountView(acc.id)!;
@@ -2169,7 +2169,7 @@ export class Coordinator {
    */
   async setAccountProxy(id: string, proxyId: string, force = false, waitMs = LEASE_RELEASE_WAIT_MS): Promise<{ changed: boolean; needsForce?: boolean; account: Account }> {
     this.mustAccount(id);
-    const p = this.repo.getProxy(proxyId);
+    const p = proxyId === SYSTEM_PROXY_ID ? this.systemProxy() : this.repo.getProxy(proxyId);
     if (!p) throw new CommandError("Không còn proxy này", "not_found");
     // Build 3.2 R143: a proxy other accounts use is accepted (shared on purpose); AC-PRX-02 of Build 1.0 no longer applies.
     const held = this.leases.get(id);
@@ -2267,7 +2267,7 @@ export class Coordinator {
       else this.applyGenericFailure(id);
       // The proxy itself is what failed: show it in Settings → Proxy too (one truth for proxy health).
       if (cls === "PROXY_FAILED") this.d.emit("proxy", this.repo.updateProxy(acc.proxyId, { health: "failed", lastError: note }));
-      if (!quiet) this.d.log("warn", "account", "session check failed", { id, cls });
+      this.d.log("warn", "account", "session check failed", { accountId: id, alias: acc.alias, cls, message: note });
     } finally {
       if (this.leases.get(id) === lease) this.leases.delete(id);
       this.requestSchedule();
@@ -2727,6 +2727,14 @@ export class Coordinator {
   }
 
   // ======================================================== proxies
+  private systemProxy(): Proxy {
+    const existing = this.repo.getProxy(SYSTEM_PROXY_ID);
+    if (existing) return existing;
+    const proxy = this.repo.ensureSystemProxy(this.now());
+    this.d.emit("proxy", proxy);
+    return proxy;
+  }
+
   importProxies(text: string): ProxyImportResult {
     const results = parseProxyList(text, this.repo.proxyKeys());
     const errors: ProxyImportResult["errors"] = [];
@@ -2807,6 +2815,7 @@ export class Coordinator {
   }
 
   removeProxy(id: string): void {
+    if (id === SYSTEM_PROXY_ID) throw new CommandError("Không thể xoá proxy hệ thống.");
     const p = this.repo.getProxy(id);
     if (!p) throw new CommandError("Không còn proxy này", "not_found");
     const users = this.repo.accountsOnProxy(id);
@@ -2822,6 +2831,7 @@ export class Coordinator {
 
   /** R147 — takes the proxy off every account on it, or off none when one of them is working. */
   unassignProxy(id: string): void {
+    if (id === SYSTEM_PROXY_ID) throw new CommandError("Chọn proxy riêng trong cài đặt của tài khoản.");
     if (!this.repo.getProxy(id)) return;
     const users = this.repo.accountsOnProxy(id);
     if (!users.length) return;

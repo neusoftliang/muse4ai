@@ -6,7 +6,7 @@ import { ALIAS_MAX } from "@shared/constants";
 import { formatLatency, formatNumber, formatTime } from "@shared/format";
 import type { Account, CapabilityKey, Proxy } from "@shared/types";
 import { validateAlias } from "@shared/validate";
-import { namesSummary, proxyUsers, suggestProxy } from "@shared/proxyShare";
+import { namesSummary, proxyUsers, SYSTEM_PROXY_ID } from "@shared/proxyShare";
 import { Avatar } from "../components/Avatar";
 import { ProxyPicker } from "../components/ProxyPicker";
 import { Confirm, Dialog, Menu } from "../components/Overlay";
@@ -197,12 +197,12 @@ function AccountCard({ account: a, proxy, sharedWith, highlight, onRename, onPro
       </header>
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-[12px] bg-ink/4 px-3 py-2">
-          <dt className="text-xs text-ink-2">Proxy</dt>
+          <dt className="text-xs text-ink-2">{t("Proxy")}</dt>
           <dd className="mt-0.5 flex items-center gap-1.5 truncate text-ink">
             {proxy ? (
               <>
                 <span className={cx("size-2 shrink-0 rounded-full", proxy.health === "healthy" ? "bg-ok" : proxy.health === "failed" ? "bg-danger" : "bg-neutral")} aria-hidden />
-                {proxy.label} · {proxy.country ?? "?"}
+                {proxy.scheme === "system" ? t("Proxy hệ thống") : `${proxy.label} · ${proxy.country ?? "?"}`}
                 {proxy.latencyMs ? <span className="font-mono text-xs text-ink-2"> {formatLatency(proxy.latencyMs)}</span> : null}
               </>
             ) : (
@@ -499,7 +499,7 @@ function LoginStepper({ account, progress }: { account: Account; progress: Login
         })}
       </ol>
       <p className="mt-3 text-sm text-ink-2">
-        {t("Cùng hồ sơ và proxy {label}{value}", { label: proxy?.label ?? t("của tài khoản"), value: proxy?.exitIpMasked ? ` · ${proxy.exitIpMasked}` : "" })}
+        {t("Cùng hồ sơ và proxy {label}{value}", { label: proxy?.scheme === "system" ? t("Proxy hệ thống") : proxy?.label ?? t("của tài khoản"), value: proxy?.exitIpMasked ? ` · ${proxy.exitIpMasked}` : "" })}
       </p>
       <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_240px]">
         <div className="space-y-2 leading-relaxed text-ink">
@@ -546,11 +546,9 @@ function AvatarPicker({ value, onChange }: { value: number; onChange: (n: number
 export function AddAccountDialog({ open, onClose, inline }: { open: boolean; onClose: () => void; inline?: boolean }) {
   const accounts = useUi((s) => s.snap?.accounts ?? []);
   const proxies = useUi((s) => s.snap?.proxies ?? []);
-  const healthy = useMemo(() => proxies.filter((p) => p.health === "healthy"), [proxies]);
-  const freeCount = useMemo(() => healthy.filter((p) => !accounts.some((a) => a.proxyId === p.id)).length, [healthy, accounts]);
   const [avatar, setAvatar] = useState(accounts.length % 8);
   const [alias, setAlias] = useState("");
-  const [proxyId, setProxyId] = useState<string | null>(null);
+  const [proxyId, setProxyId] = useState(SYSTEM_PROXY_ID);
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
   useEffect(() => {
@@ -558,20 +556,18 @@ export function AddAccountDialog({ open, onClose, inline }: { open: boolean; onC
       const n = accounts.length % 8;
       setAvatar(n);
       setAlias(avatarNames().find((x) => !accounts.some((a) => a.alias === x)) ?? "");
-      setProxyId(null);
+      setProxyId(SYSTEM_PROXY_ID);
       setTouched(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const v = validateAlias(alias, accounts.map((a) => a.alias));
-  // R144: an unused healthy proxy is chosen for the user; sharing one is always an explicit click.
-  const chosen = proxyId ?? suggestProxy(proxies, accounts)?.id ?? null;
   const submit = async () => {
     setTouched(true);
-    if (!v.ok || !chosen) return;
+    if (!v.ok) return;
     setBusy(true);
     try {
-      const a = await call<Account>("account.add", { alias, avatar, proxyId: chosen });
+      const a = await call<Account>("account.add", { alias, avatar, proxyId });
       onClose();
       if (inline) await call("settings.set", { key: "onboardingStep", value: 4 });
       await call("account.openLogin", { id: a.id });
@@ -588,48 +584,11 @@ export function AddAccountDialog({ open, onClose, inline }: { open: boolean; onC
       <Field label={t("Tên gọi")} htmlFor="acc-alias" hint={t("Chỉ để anh nhận ra trong app — không phải tên đăng nhập Muse.")} error={touched && !v.ok ? t(v.reason) : null}>
         <TextInput id="acc-alias" value={alias} maxLength={ALIAS_MAX + 4} onChange={(e) => setAlias(e.target.value)} invalid={touched && !v.ok} data-autofocus />
       </Field>
-      <Field
-        label="Proxy"
-        hint={
-          healthy.length === 0
-            ? undefined
-            : freeCount > 0
-              ? t("{freeCount} proxy chưa dùng · {usedCount} đang dùng (dùng chung được).", { freeCount, usedCount: healthy.length - freeCount })
-              : t("Mọi proxy khoẻ đều đang dùng — chọn một proxy để dùng chung, hoặc nhập thêm proxy.")
-        }
-      >
-        {healthy.length === 0 ? (
-          <div className="flex items-center justify-between gap-3 rounded-[12px] bg-attention-soft px-3 py-2.5 text-sm text-ink">
-            {t("Chưa có proxy khoẻ nào.")}
-            <Button
-              size="sm"
-              onClick={() => {
-                onClose();
-                navigate("/settings/proxy");
-              }}
-            >
-              {t("Nhập proxy")}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <ProxyPicker proxies={proxies} accounts={accounts} value={chosen} onChange={setProxyId} healthyOnly label={t("Chọn proxy")} />
-            {freeCount === 0 && (
-              <div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    onClose();
-                    navigate("/settings/proxy");
-                  }}
-                >
-                  {t("Nhập thêm proxy")}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+      <Field label={t("Proxy")}>
+        <ProxyPicker proxies={proxies} accounts={accounts} value={proxyId} onChange={setProxyId} healthyOnly label={t("Chọn proxy")} />
+        <Button size="sm" variant="ghost" onClick={() => { onClose(); navigate("/settings/proxy"); }}>
+          {t("Nhập thêm proxy")}
+        </Button>
       </Field>
     </div>
   );
@@ -638,7 +597,7 @@ export function AddAccountDialog({ open, onClose, inline }: { open: boolean; onC
       <div className="flex flex-col gap-4">
         {body}
         <div className="flex justify-end">
-          <Button variant="primary" onClick={() => void submit()} loading={busy} disabled={!chosen}>
+          <Button variant="primary" onClick={() => void submit()} loading={busy}>
             {t("Tiếp tục đăng nhập")}
           </Button>
         </div>
@@ -655,7 +614,7 @@ export function AddAccountDialog({ open, onClose, inline }: { open: boolean; onC
           <Button variant="ghost" onClick={onClose}>
             {t("Huỷ")}
           </Button>
-          <Button variant="primary" onClick={() => void submit()} loading={busy} disabled={!chosen}>
+          <Button variant="primary" onClick={() => void submit()} loading={busy}>
             {t("Tiếp tục đăng nhập")}
           </Button>
         </>
@@ -754,7 +713,7 @@ function ProxyDialog({ account, onClose }: { account: Account; onClose: () => vo
         }
       >
         <p className="mb-3">{t("Proxy đang dùng cho tài khoản khác vẫn chọn được (dùng chung). Nếu tài khoản đang làm việc, app ngừng gửi việc mới và chờ lượt đang chạy xong (tối đa 60 giây) rồi mới đổi.")}</p>
-        {proxies.length === 0 ? <p className="text-sm">{t("Chưa có proxy nào.")}</p> : <ProxyPicker proxies={proxies} accounts={accounts} value={sel} onChange={setSel} forAccountId={account.id} label="Proxy" />}
+        <ProxyPicker proxies={proxies} accounts={accounts} value={sel} onChange={setSel} forAccountId={account.id} label={t("Proxy")} />
       </Dialog>
       <Dialog open={phase === "waiting"} onClose={() => undefined} dismissable={false} title={t("Đang chờ {alias} xong lượt đang chạy", { alias: account.alias })}>
         <p className="flex items-center gap-2">

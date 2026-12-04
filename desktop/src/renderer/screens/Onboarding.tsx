@@ -17,7 +17,6 @@ const STEPS = ["Lưu ý", "Thư mục", "Proxy", "Tài khoản"];
 
 export function Onboarding() {
   const s = useUi((x) => x.snap?.settings);
-  const proxies = useUi((x) => x.snap?.proxies ?? []);
   const accounts = useUi((x) => x.snap?.accounts ?? []);
   const [accepted, setAccepted] = useState(s?.riskAccepted ?? false);
   if (!s) return null;
@@ -26,7 +25,6 @@ export function Onboarding() {
     await act("settings.set", { key: "onboardingStep", value: n });
     if (n >= 4) navigate("/studio", { replace: true });
   };
-  const healthy = proxies.filter((p) => p.health === "healthy").length;
   return (
     <div className="scroll-area flex h-full justify-center px-8 py-10">
       <div className="w-full max-w-[820px]">
@@ -90,7 +88,7 @@ export function Onboarding() {
                 <Button variant="ghost" onClick={() => void go(0)}>
                   {t("Quay lại")}
                 </Button>
-                <Button variant="primary" onClick={() => void go(2)}>
+                <Button variant="primary" onClick={() => void go(3)}>
                   {t("Dùng thư mục này")}
                 </Button>
               </div>
@@ -99,17 +97,14 @@ export function Onboarding() {
           {step === 2 && (
             <div className="flex flex-col gap-4">
               <h2 className="text-lg font-semibold text-ink">{t("Thêm proxy")}</h2>
-              <p className="text-base text-ink-2">{t("Mỗi tài khoản Muse đi qua một proxy (nên dùng proxy riêng). {value}", { value: healthy ? t("Đang có {healthy} proxy khoẻ.", { healthy }) : "" })}</p>
+              <p className="text-base text-ink-2">{t("Tài khoản mới mặc định dùng proxy hệ thống. Có thể thêm proxy riêng nếu cần.")}</p>
               <ProxySettings compact />
               <div className="flex justify-between">
                 <Button variant="ghost" onClick={() => void go(1)}>
                   {t("Quay lại")}
                 </Button>
                 <div className="flex gap-2">
-                  <Button variant="ghost" onClick={() => void go(3)}>
-                    {t("Bỏ qua")}
-                  </Button>
-                  <Button variant="primary" disabled={!healthy} onClick={() => void go(3)}>
+                  <Button variant="primary" onClick={() => void go(3)}>
                     {t("Tiếp tục")}
                   </Button>
                 </div>

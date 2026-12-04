@@ -16,7 +16,7 @@ import { GW_PAGE_URL } from "./adapter/muse/httpProtocol";
 import { UiWorkPool } from "./uiWorkPool";
 import { ExtraPages } from "./extraPages";
 
-// One persistent session partition per account, with that account's proxy and no DIRECT fallback (R1, R2).
+// One persistent session partition per account. Custom proxies have no direct fallback.
 // rev 6 (rules B32): the same partition holds two pages — Muse and Vibes — each in its own hidden window. Both use the
 // one session (cookies, proxy, credentials); the app never reads or copies a cookie between them.
 
@@ -184,7 +184,7 @@ export class AccountManager implements AccountUi {
     const p = this.host.proxyFor(accountId);
     // No proxy → route everything to an unroutable proxy so nothing ever leaves directly (R1).
     const rules = p ? proxyRules(p) : "127.0.0.1:9";
-    await s.setProxy({ mode: "fixed_servers", proxyRules: rules, proxyBypassRules: "<-loopback>" });
+    await s.setProxy(p?.scheme === "system" ? { mode: "system" } : { mode: "fixed_servers", proxyRules: rules, proxyBypassRules: "<-loopback>" });
     await s.closeAllConnections().catch(() => undefined);
   }
 
@@ -728,7 +728,7 @@ export class AccountManager implements AccountUi {
   async testProxy(p: Proxy): Promise<ProxyTestResult> {
     const s = session.fromPartition(`proxytest-${p.id}-${Date.now()}`);
     this.sessionOwner.set(s, { kind: "test", id: p.id });
-    await s.setProxy({ mode: "fixed_servers", proxyRules: proxyRules(p), proxyBypassRules: "<-loopback>" });
+    await s.setProxy(p.scheme === "system" ? { mode: "system" } : { mode: "fixed_servers", proxyRules: proxyRules(p), proxyBypassRules: "<-loopback>" });
     const creds = this.host.creds(p.id);
     const t0 = Date.now();
     try {

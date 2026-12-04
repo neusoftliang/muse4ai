@@ -2,6 +2,65 @@ import fs from "node:fs";
 import path from "node:path";
 import { LOG_MAX_BYTES, LOG_RETENTION_DAYS } from "../shared/constants";
 import { redact } from "../shared/redact";
+import type { DiagnosticEntry } from "../shared/diagnostics";
+
+const MAX_CONSOLE_ENTRIES = 100;
+const MAX_CONSOLE_FILES = 6;
+const MAX_TAIL_BYTES = 128 * 1024;
+
+function readTail(file: string): string[] {
+  const fd = fs.openSync(file, "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    const offset = Math.max(0, size - MAX_TAIL_BYTES);
+    const buffer = Buffer.alloc(size - offset);
+    const count = fs.readSync(fd, buffer, 0, buffer.length, offset);
+    const lines = buffer.toString("utf8", 0, count).split("\n");
+    return offset ? lines.slice(1) : lines;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const CONSOLE_DETAILS = ["alias", "accountId", "jobId", "cls", "code", "step", "status", "error", "message", "response"] as const;
+
+/** Read only bounded tails and expose diagnostic text without arbitrary structured payloads. */
+export function readDiagnosticEntries(files: string[]): DiagnosticEntry[] {
+  const latest = files.flatMap((file) => {
+    try {
+      return [{ file, time: fs.statSync(file).mtimeMs }];
+    } catch {
+      return [];
+    }
+  }).sort((a, b) => b.time - a.time || b.file.localeCompare(a.file, undefined, { numeric: true }));
+  const result: DiagnosticEntry[] = [];
+  for (const { file } of latest.slice(0, MAX_CONSOLE_FILES)) {
+    let lines: string[];
+    try {
+      lines = readTail(file).reverse();
+    } catch {
+      continue;
+    }
+    for (const line of lines) {
+      if (!line) continue;
+      try {
+        const row = JSON.parse(line);
+        const isDiagnostic = row?.level === "warn" || row?.level === "error" || (row?.level === "info" && row.scope === "http");
+        if (!isDiagnostic || typeof row.ts !== "string" || !Number.isFinite(Date.parse(row.ts)) || typeof row.scope !== "string" || typeof row.msg !== "string") continue;
+        const details = CONSOLE_DETAILS.flatMap((key) => {
+          const value = row.data?.[key];
+          if (key === "status" && typeof value === "number") return [`HTTP ${value}`];
+          return typeof value === "string" && value.trim() ? [redact(value).slice(0, key === "response" ? 2400 : 1200)] : [];
+        });
+        result.push({ ts: row.ts, level: row.level, scope: redact(row.scope).slice(0, 80), message: redact(row.msg).slice(0, 1200), details });
+        if (result.length >= MAX_CONSOLE_ENTRIES) return result;
+      } catch {
+        // Log files can contain an incomplete line while the app is writing to them.
+      }
+    }
+  }
+  return result;
+}
 
 // R20 — JSON lines, redacted, rotated at 10 MB, kept 14 days. Correlation id = jobId (G5).
 
@@ -29,7 +88,8 @@ export class Logger {
     } catch {
       /* logging must never crash the app */
     }
-    if (process.env.MUSE4AI_DEBUG) console.log(line);
+    if (process.env.MUSE4AI_DEBUG || (level === "info" && scope === "http")) console.log(line);
+    else if (level !== "info") console.error(line);
   }
 
   private dayStamp(): string {

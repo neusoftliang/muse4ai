@@ -24,8 +24,8 @@ export const DOCS_ACCOUNT: DocArticle[] = [
         vi: "Bạn truy cập được tài khoản Muse và phương thức xác minh của tài khoản. Nên dùng tài khoản phụ.",
       },
       {
-        en: "Have a working proxy. A separate proxy for each account is best; accounts can share one, but then they go out through the same IP address.",
-        vi: "Chuẩn bị proxy hoạt động. Tốt nhất mỗi tài khoản một proxy riêng; dùng chung được, nhưng các tài khoản sẽ ra cùng một địa chỉ IP.",
+        en: "Make sure your network can reach Muse. You only need to enter a proxy address if you want a separate one for this account.",
+        vi: "Đảm bảo mạng của bạn truy cập được Muse. Bạn chỉ cần nhập địa chỉ proxy nếu muốn dùng proxy riêng cho tài khoản này.",
       },
     ],
     steps: [
@@ -46,8 +46,8 @@ export const DOCS_ACCOUNT: DocArticle[] = [
           vi: "2. Gán proxy",
         },
         body: {
-          en: "Each proxy in the list shows “Not in use” or which accounts already use it, unused ones first. The app pre-selects an unused healthy proxy; to share one, click it and read the short note. If there is no healthy proxy, import and test one first. A proxy failure stops every account on it; the app does not switch to a direct connection.",
-          vi: "Mỗi proxy trong danh sách ghi “Chưa ai dùng” hoặc tên các tài khoản đang dùng, proxy chưa dùng xếp trước. App chọn sẵn một proxy khoẻ chưa ai dùng; muốn dùng chung thì bấm vào proxy đó và đọc dòng nhắc. Nếu chưa có proxy khoẻ, hãy Nhập proxy và kiểm tra trước. Khi proxy lỗi, mọi tài khoản trên proxy đó dừng; app không tự chuyển sang kết nối trực tiếp.",
+          en: "The system proxy is selected by default and follows your computer’s current settings. To use a custom proxy for this account, import and test it in Settings › Proxy, then select it here. When a custom proxy fails, the app stops jobs using it.",
+          vi: "Mặc định dùng proxy hệ thống theo cấu hình hiện tại của máy. Muốn dùng proxy riêng, hãy nhập và kiểm tra trong Cài đặt › Proxy rồi chọn ở đây. Khi proxy riêng bị lỗi, app dừng các lượt dùng proxy đó.",
         },
       },
       {

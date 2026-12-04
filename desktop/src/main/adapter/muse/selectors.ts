@@ -115,7 +115,6 @@ export const TIMEOUTS = {
   accept: 25_000,
   sessionFetch: 12_000,
   wakeFetch: 10_000,
-  wakePoll: 20_000,
   evalDefault: 20_000,
   download: 180_000,
   downloadTries: 4,

@@ -11,6 +11,17 @@ const shortStr = (n: number) => z.string().max(n);
 const reset = z.object({ code: z.number().int(), reason: shortStr(200) }).nullable();
 const gwError = z.object({ code: shortStr(100).nullable(), message: shortStr(300).nullable() });
 const gwFile = z.object({ path: shortStr(4_000), mime: shortStr(200).nullable(), byteLen: z.number().nonnegative().nullable(), name: shortStr(400).nullable() });
+const codeValue = z.union([z.string().regex(/^[a-z0-9_-]{1,40}$/i), z.number(), z.boolean()]).optional();
+const httpDiagnostics = z.array(z.object({
+  stage: z.enum(["session", "wake", "token", "notary", "list"]),
+  status: z.number().int().nullable(),
+  attempts: z.number().int().positive(),
+  body: z.object({
+    jsonObject: z.boolean(), status: codeValue, state: codeValue, vm_state: codeValue, code: codeValue,
+    error_code: codeValue, errorCode: codeValue, success: codeValue, retry_after: codeValue,
+    hasEndpoint: z.boolean().optional(), hasVmId: z.boolean().optional(), hasToken: z.boolean().optional(), hasNotaryToken: z.boolean().optional(),
+  }),
+})).max(5).optional();
 
 export const ConnectResult = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), vmState: shortStr(50).nullable(), woke: z.boolean().optional() }),
@@ -20,6 +31,7 @@ export const ConnectResult = z.discriminatedUnion("ok", [
     step: shortStr(30).nullable(),
     status: z.number().int().nullable(),
     message: shortStr(300),
+    diagnostics: httpDiagnostics,
   }),
 ]);
 export type ConnectResult = z.infer<typeof ConnectResult>;
@@ -92,7 +104,7 @@ export const FileChunkResult = z.string().max(B64_CHUNK_MAX).regex(/^[A-Za-z0-9+
 export const FileNextResult = z.object({ b64: FileChunkResult, done: z.boolean(), reset, timedOut: z.boolean() });
 export type FileNextResult = z.infer<typeof FileNextResult>;
 
-export const ProbeResult = z.object({ ok: z.boolean(), status: z.number().int().nullable(), step: shortStr(30).nullable(), message: shortStr(300) });
+export const ProbeResult = z.object({ ok: z.boolean(), status: z.number().int().nullable(), step: shortStr(30).nullable(), message: shortStr(300), diagnostics: httpDiagnostics });
 export type ProbeResult = z.infer<typeof ProbeResult>;
 
 export const StateResult = z.object({ installed: z.boolean(), open: z.boolean(), openedAt: z.number().nullable(), closedCode: z.number().int().nullable(), errors: z.number().int().nonnegative() });

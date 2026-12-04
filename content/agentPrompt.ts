@@ -7,8 +7,18 @@ import type { Locale } from "./types";
  * the user pastes into any agent. It carries this PC's real local MCP address
  * and never an API key — the user adds the key in the agent's own settings.
  */
-export function agentInstructions(locale: Locale, mcpUrl: string): string {
-  const guide = `${SITE_URL}${localizedPath("/docs/agent-skill", locale)}`;
+export function agentInstructions(locale: Locale | "zh-CN", mcpUrl: string): string {
+  const guide = `${SITE_URL}${localizedPath("/docs/agent-skill", locale === "vi" ? "vi" : "en")}`;
+  if (locale === "zh-CN") {
+    return [
+      "请使用 Muse4AI，通过我的 Muse 账号生成图片、短视频和问答回复。",
+      `- MCP 服务器：${mcpUrl}（HTTP。请在 Authorization 标头中使用我另行提供的 Muse4AI 密钥，切勿把密钥写入聊天）。`,
+      "- 先调用 muse_status，查看可用的任务类型和剩余配额。",
+      "- 为每个新请求分配独立的 request_id，并通过 muse_get_job 的 wait_seconds 参数等待结果。",
+      "- 请勿重复提交运行中或待确认的任务，也不要循环生成。每次生成都会消耗我的 Muse 配额。",
+      `- 完整指南：${guide}`,
+    ].join("\n");
+  }
   if (locale === "vi") {
     return [
       "Hãy dùng Muse4AI để tạo ảnh, video ngắn và câu trả lời bằng tài khoản Muse của tôi.",

@@ -83,6 +83,7 @@ export class ElectronHttpChannel implements HttpChannel {
       openPage: () => Promise<ChannelPage>;
       /** Page bundle source (dist/main/gateway-page.js). */
       script: () => string;
+      log?: (level: "info" | "warn", message: string, data: Record<string, unknown>) => void;
       /** R94 — a closed channel keeps its page this long (default 5 min), then unloads it. */
       unloadAfterMs?: number;
     },
@@ -148,6 +149,14 @@ export class ElectronHttpChannel implements HttpChannel {
   /** True when the last successful connect had to wake the account's suspended Muse machine first. */
   lastWoke = false;
 
+  private async verifyProxy(page: ChannelPage): Promise<void> {
+    const resolved = await page.resolveProxy(GW_PROXY_CHECK_URL).catch(() => "DIRECT");
+    if (!isDirect(resolved)) return;
+    const message = "Proxy của tài khoản không dùng được cho kênh trực tiếp";
+    this.deps.log?.("warn", "Muse HTTP blocked before request", { step: "proxy", message });
+    throw new ChannelError(message, "proxy");
+  }
+
   async connect(): Promise<void> {
     const p = await this.ensurePage();
     if (this.open) {
@@ -155,8 +164,7 @@ export class ElectronHttpChannel implements HttpChannel {
       if (st.open) return;
       this.open = false;
     }
-    const resolved = await p.resolveProxy(GW_PROXY_CHECK_URL).catch(() => "DIRECT");
-    if (isDirect(resolved)) throw new ChannelError("Proxy của tài khoản không dùng được cho kênh trực tiếp", "proxy");
+    await this.verifyProxy(p);
     // Up to: wake wait + socket + handshake, twice when the first socket fails (client.ts connect()).
     const r = await this.call(ConnectResult, "connect()", "connect", GW_CONNECT_TIMEOUT_MS);
     if (r.ok) {
@@ -165,6 +173,7 @@ export class ElectronHttpChannel implements HttpChannel {
       this.lastWoke = r.woke === true;
       return;
     }
+    this.deps.log?.("warn", "Muse HTTP connection failed", { step: r.step, status: r.status, code: r.reason, message: r.step ? r.message : undefined, response: JSON.stringify(r.diagnostics ?? []) });
     const signal = classifyGatewaySignal(r.status, r.step, r.message);
     if (signal === "needs_login") {
       // R90: 401/403 twice in a row → needs_login; once is a technical failure.
@@ -276,9 +285,9 @@ export class ElectronHttpChannel implements HttpChannel {
   async probe(): Promise<{ ok: boolean; reason: ChannelError["reason"] | null; message: string }> {
     try {
       const p = await this.ensurePage();
-      const resolved = await p.resolveProxy(GW_PROXY_CHECK_URL).catch(() => "DIRECT");
-      if (isDirect(resolved)) return { ok: false, reason: "proxy", message: "Proxy của tài khoản không dùng được cho kênh trực tiếp" };
+      await this.verifyProxy(p);
       const r = await this.call(ProbeResult, "probe()", "probe", GW_CONNECT_TIMEOUT_MS + GW_JSON_TIMEOUT_MS + 5_000);
+      this.deps.log?.(r.ok ? "info" : "warn", "Muse HTTP probe response", { step: r.step, status: r.status, message: r.step ? r.message : undefined, response: JSON.stringify(r.diagnostics ?? []) });
       this.open = r.ok;
       if (r.ok) return { ok: true, reason: null, message: "" };
       const signal = classifyGatewaySignal(r.status, r.step, r.message);

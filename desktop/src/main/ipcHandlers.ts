@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { COMMANDS, SETTINGS_VALIDATORS, type CommandName, type CommandResult } from "../shared/ipc";
 import { redact } from "../shared/redact";
-import { suggestProxy } from "../shared/proxyShare";
+import { SYSTEM_PROXY_ID, suggestProxy } from "../shared/proxyShare";
 import { publicJob } from "../shared/jobMachine";
 import { canOpenFile, safeHttpUrl } from "../shared/chat";
 import type { Settings, Site } from "../shared/types";
@@ -263,7 +263,7 @@ export class IpcDispatcher {
 
       // ---------- accounts
       case "account.add":
-        return c.addAccount(i as never);
+        return c.addAccount({ alias: String(a.alias), avatar: Number(a.avatar), proxyId: typeof a.proxyId === "string" ? a.proxyId : SYSTEM_PROXY_ID });
       case "account.rename":
         return c.renameAccount(a.id, String(a.alias), a.avatar as number | undefined);
       case "account.remove":
@@ -311,7 +311,7 @@ export class IpcDispatcher {
       case "account.exitIp":
         return c.exitIp(a.id);
       case "account.suggestProxy": {
-        const free = suggestProxy(c.repo.listProxies(), c.repo.listAccounts());
+        const free = suggestProxy(c.repo.listProxies().filter((p) => p.id !== SYSTEM_PROXY_ID), c.repo.listAccounts());
         return { proxyId: free?.id ?? null };
       }
 
@@ -433,6 +433,8 @@ export class IpcDispatcher {
       case "settings.openDataDir":
         await this.sh.openPath(this.sh.dataDir());
         return null;
+      case "diagnostics.logs":
+        return s.diagnosticEntries();
       case "diagnostics.export": {
         const zip = s.diagnosticsZip();
         const d = new Date();

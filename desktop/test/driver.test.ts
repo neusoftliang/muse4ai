@@ -5,6 +5,8 @@ import { AdapterError } from "../src/main/adapter/types";
 // Scripted fake page: answers each in-page script by recognising what it asks for.
 interface Scene {
   session?: { status: number; body: Record<string, unknown> | null };
+  liveSession?: () => { status: number; body: Record<string, unknown> | null };
+  wakeStatus?: number;
   ready?: boolean;
   login?: boolean;
   send?: "ready" | "disabled" | "no-button";
@@ -51,6 +53,8 @@ function fakePage(scene: Scene) {
     },
     eval: async <T,>(code: string): Promise<T> => {
       const r = (v: unknown) => v as T;
+      if (code.includes("/api/hatch/vm/wake")) return r(scene.wakeStatus ?? 200);
+      if (code.includes("vm_state=live") && scene.liveSession) return r(scene.liveSession());
       if (code.includes("/api/session")) return r(scene.session ?? { status: 200, body: { status: "assigned", vm_state: "RUNNING" } });
       if (code.includes("data-hatch-shell-hydration-state") && code.includes("hasTextarea")) return r({ ready: scene.ready ?? true, login: !!scene.login, loginText: "", hasBody: true, hasTextarea: true });
       if (code.includes("data-muse4ai-send")) return r(scene.send ?? "ready");
@@ -100,6 +104,45 @@ const mk = (scene: Scene) => {
 };
 const spec = { jobId: "j1", kind: "image" as const, mode: "text" as const, prompt: "a cat", referencePaths: [] };
 const hooks = () => ({ signal: new AbortController().signal, onBeforeSend: () => undefined });
+
+describe("Muse VM wake", () => {
+  const sleeping = { status: 200, body: { status: "assigned", vm_state: "SUSPENDED", vm_id: "vm-test" } };
+  const unknown = { status: 200, body: { ...sleeping.body, vm_state: "UNKNOWN" } };
+
+  it("accepts an assigned session with UNKNOWN if the web composer is ready", async () => {
+    const started = clock;
+    const { d } = mk({ session: unknown, ready: true });
+    await expect(d.checkSession()).resolves.toBeUndefined();
+    expect(clock).toBe(started);
+  });
+
+  it("does not accept UNKNOWN when the composer is still unavailable", async () => {
+    const { d } = mk({ session: unknown, liveSession: () => unknown, ready: false });
+    await expect(d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT", message: expect.stringContaining("VM UNKNOWN") });
+  });
+
+  it("uses the ready web composer if the realtime state stays UNKNOWN after waking", async () => {
+    const started = clock;
+    const { d } = mk({ session: sleeping, liveSession: () => unknown, ready: true });
+    await expect(d.checkSession()).resolves.toBeUndefined();
+    expect(clock - started).toBe(2000);
+  });
+
+  it("waits past 20 seconds and accepts a live state from the realtime status check", async () => {
+    const started = clock;
+    const { d } = mk({
+      session: sleeping,
+      liveSession: () => ({ status: 200, body: { vm_state: clock - started >= 26_000 ? "live" : "STARTING" } }),
+    });
+    await expect(d.checkSession()).resolves.toBeUndefined();
+    expect(clock - started).toBe(26_000);
+  });
+
+  it("reports the actual wake and status responses when the VM never becomes ready", async () => {
+    const { d } = mk({ session: sleeping, wakeStatus: 503, liveSession: () => ({ status: 200, body: { vm_state: "SUSPENDED" } }) });
+    await expect(d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT", message: expect.stringContaining("wake HTTP 503 · session HTTP 200 · VM SUSPENDED") });
+  });
+});
 
 describe("pickSource — strict per-kind matching (muse2api)", () => {
   const cover = { tid: "hatch-chat-attachment-presentation-video", hasVideo: false, src: "blob:cover", vSrc: "", iSrc: "blob:cover", w: 1280, h: 720 };

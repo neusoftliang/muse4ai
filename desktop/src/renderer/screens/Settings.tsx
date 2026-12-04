@@ -17,8 +17,10 @@ import { UpdateCard, useUpdateDot } from "./SettingsUpdate";
 import { RunSettings } from "./Execution";
 import { LanguageSwitch } from "../components/LanguageSwitch";
 import { MakerCard } from "../components/MakerCredit";
+import { DiagnosticConsole } from "./DiagnosticConsole";
 import { getLocale, t } from "@shared/i18n";
-import { CREDITS, pick } from "@content/index";
+import { CREDITS } from "@content/index";
+import { pickGuide } from "../lib/guideLocale";
 
 // S08 proxy pool · S09 other settings (general, queue, notifications, security, diagnostics, about).
 
@@ -201,6 +203,7 @@ function Diagnostics() {
   const [busy, setBusy] = useState(false);
   return (
     <>
+      <DiagnosticConsole />
       <Card title={t("Gói chẩn đoán")} sub={t("Gồm nhật ký gần đây và tình trạng tài khoản/proxy, đã che thông tin nhạy cảm. Gửi cho người hỗ trợ khi cần.")}>
         <div>
           <Button
@@ -244,7 +247,7 @@ function About() {
     <>
       <Card title={BRAND.name} sub={t("Phiên bản {version} · bản cài thử nghiệm, chưa ký số", { version: engine?.version ?? "" })}>
         <p className="text-sm font-medium text-ink-2">{t("Cầu nối AI agent — dùng được với Muse")}</p>
-        <p className="text-sm leading-relaxed text-ink-2">{t("Tạo ảnh và video qua Muse trên Windows: nhiều tài khoản, mỗi tài khoản đi qua proxy của nó, hàng chờ bền vững và thư viện trên máy.")}</p>
+        <p className="text-sm leading-relaxed text-ink-2">{t("Tạo ảnh và video qua Muse: nhiều tài khoản, mỗi tài khoản đi qua proxy của nó, hàng chờ bền vững và thư viện trên máy.")}</p>
       </Card>
       {/* Updates sit right under the version so a waiting update is seen without scrolling. */}
       <UpdateCard>
@@ -284,7 +287,7 @@ function About() {
         <ul className="space-y-1.5 text-sm text-ink-2">
           {CREDITS.filter((c) => c.usedIn.includes("app")).map((c) => (
             <li key={c.id}>
-              <span className="font-medium text-ink">{c.name}</span> — {pick(c.note, getLocale())} <span className="font-mono text-xs text-ink-3">({c.license})</span>
+              <span className="font-medium text-ink">{c.name}</span> — {pickGuide(c.note, getLocale())} <span className="font-mono text-xs text-ink-3">({c.license})</span>
             </li>
           ))}
         </ul>
@@ -401,16 +404,17 @@ export function ProxySettings({ compact }: { compact?: boolean }) {
             <tbody>
               {proxies.map((p) => {
                 const users = proxyUsers(p.id, accounts);
-                const addr = `${p.host}:${p.port}`;
+                const isSystem = p.scheme === "system";
+                const addr = isSystem ? "—" : `${p.host}:${p.port}`;
                 return (
                   <tr key={p.id} className="border-b border-line align-middle last:border-0">
-                    <td className="px-5 py-2.5 font-medium text-ink">{p.label}</td>
+                    <td className="px-5 py-2.5 font-medium text-ink">{isSystem ? t("Proxy hệ thống") : p.label}</td>
                     <td className="py-2.5 pr-3">
                       <div className="truncate font-mono text-xs text-ink" title={addr}>
                         {addr}
                       </div>
                       <div className="text-xs text-ink-3">
-                        {p.scheme.toUpperCase()} · {p.hasAuth ? t("có mật khẩu") : t("không mật khẩu")}
+                        {!isSystem && `${p.scheme.toUpperCase()} · ${p.hasAuth ? t("có mật khẩu") : t("không mật khẩu")}`}
                       </div>
                     </td>
                     <td className="py-2.5 pr-3">
@@ -458,8 +462,8 @@ export function ProxySettings({ compact }: { compact?: boolean }) {
                         align="end"
                         items={[
                           { label: t("Kiểm lại"), icon: <RefreshCw className="size-4" />, onSelect: () => void act("proxy.test", { id: p.id }) },
-                          { label: users.length > 1 ? t("Gỡ khỏi {n} tài khoản", { n: users.length }) : t("Gỡ khỏi tài khoản"), icon: <Unlink className="size-4" />, disabled: users.length === 0, onSelect: () => void act("proxy.unassign", { id: p.id }) },
-                          { label: t("Xoá proxy"), icon: <Trash2 className="size-4" />, danger: true, disabled: users.length > 0, hint: users.length ? t("Gỡ khỏi tài khoản trước") : undefined, onSelect: () => setDel(p) },
+                          { label: users.length > 1 ? t("Gỡ khỏi {n} tài khoản", { n: users.length }) : t("Gỡ khỏi tài khoản"), icon: <Unlink className="size-4" />, disabled: isSystem || users.length === 0, onSelect: () => void act("proxy.unassign", { id: p.id }) },
+                          { label: t("Xoá proxy"), icon: <Trash2 className="size-4" />, danger: true, disabled: isSystem || users.length > 0, hint: users.length ? t("Gỡ khỏi tài khoản trước") : undefined, onSelect: () => setDel(p) },
                         ]}
                         trigger={(arg) => (
                           <IconButton label={t("Thao tác {label}", { label: p.label })} size="sm" {...arg}>

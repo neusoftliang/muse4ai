@@ -9,7 +9,6 @@ import {
   buildIndex,
   doc,
   parseInline,
-  pick,
   search,
   shot,
   stepTitle,
@@ -18,14 +17,14 @@ import {
   type Credit,
   type DocArticle,
   type Inline,
-  type Locale,
 } from "@content/index";
 import { agentInstructions } from "@content/agentPrompt";
 import { guideNeighbours, guideToc, resolveGuideLink, webDocUrl } from "@shared/guideHelp";
-import { getLocale, t } from "@shared/i18n";
+import { getLocale, t, type Locale } from "@shared/i18n";
 import type { ApiStatus } from "@shared/types";
 import { Confirm, Dialog } from "../components/Overlay";
 import { Button, IconButton, TextInput } from "../components/ui";
+import { guideSourceLocale, pickGuide as pick } from "../lib/guideLocale";
 import { act, call } from "../lib/api";
 import { useHotkey, useWindowWidth } from "../lib/hooks";
 import { navigate } from "../lib/router";
@@ -74,7 +73,7 @@ export function Guide({ slug }: { slug?: string }) {
   });
 
   const openLink = (href: string) => {
-    const r = resolveGuideLink(href, locale);
+    const r = resolveGuideLink(href, guideSourceLocale(locale));
     if (!r) return;
     if (r.kind === "guide") navigate(r.route);
     else setAsk({ url: r.url });
@@ -183,7 +182,7 @@ function Toc({ toc, locale, current }: { toc: ReturnType<typeof guideToc>; local
 }
 
 function SearchResults({ query, locale, current }: { query: string; locale: Locale; current?: string }) {
-  const index = useMemo(() => buildIndex(locale).filter((e) => e.kind === "doc"), [locale]);
+  const index = useMemo(() => buildIndex(guideSourceLocale(locale), (value) => pick(value, locale)).filter((e) => e.kind === "doc"), [locale]);
   const hits = search(index, query, 20);
   const slugOf = (path: string) => path.replace(/^\/docs\//, "");
   if (hits.length === 0) {
@@ -253,7 +252,7 @@ function Article({ d, locale, onOpenLink, onWeb }: { d: DocArticle; locale: Loca
             {t("Mở màn này")}
           </Button>
         )}
-        <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, locale))}>
+        <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, guideSourceLocale(locale)))}>
           {t("Xem trên web")}
         </Button>
       </div>
@@ -397,7 +396,7 @@ function Body({ text, render, small }: { text: string; render: (s: string) => Re
 }
 
 function Rich({ text, locale, seen, onOpenLink }: { text: string; locale: Locale; seen: Set<string>; onOpenLink: (href: string) => void }) {
-  const tokens: Inline[] = withTerms(parseInline(text), locale, seen);
+  const tokens: Inline[] = withTerms(parseInline(text), guideSourceLocale(locale), seen);
   return (
     <>
       {tokens.map((x, i) => {
@@ -463,7 +462,7 @@ function Code({ block, locale }: { block: CodeBlock; locale: Locale }) {
 }
 
 function Shot({ id, locale }: { id: string; locale: Locale }) {
-  const s = shot(id, locale);
+  const s = shot(id, guideSourceLocale(locale));
   const url = s ? SHOT_URLS[s.file] : undefined;
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);

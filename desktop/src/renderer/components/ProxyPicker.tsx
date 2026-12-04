@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Info } from "lucide-react";
 import { formatLatency } from "@shared/format";
-import { namesSummary, proxyChoices } from "@shared/proxyShare";
+import { namesSummary, proxyChoices, SYSTEM_PROXY_ID } from "@shared/proxyShare";
 import type { Account, Proxy } from "@shared/types";
 import { t } from "@shared/i18n";
 import { cx } from "../lib/ui";
@@ -32,13 +32,19 @@ export function ProxyPicker({
   forAccountId?: string | null;
   label: string;
 }) {
-  const choices = useMemo(() => proxyChoices(proxies, accounts, { healthyOnly, forAccountId }), [proxies, accounts, healthyOnly, forAccountId]);
+  const choices = useMemo(() => proxyChoices(proxies.filter((p) => p.id !== SYSTEM_PROXY_ID), accounts, { healthyOnly, forAccountId }), [proxies, accounts, healthyOnly, forAccountId]);
   const current = forAccountId ? accounts.find((a) => a.id === forAccountId)?.proxyId ?? null : null;
   const picked = choices.find((c) => c.proxy.id === value);
   const note = picked && picked.proxy.id !== current ? sharedProxyNote(picked.users) : null;
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex max-h-[264px] flex-col gap-1.5 overflow-y-auto pr-1" role="radiogroup" aria-label={label}>
+        <li>
+          <button type="button" role="radio" aria-checked={value === SYSTEM_PROXY_ID} onClick={() => onChange(SYSTEM_PROXY_ID)} className={cx("w-full rounded-[12px] px-3 py-2 text-left", value === SYSTEM_PROXY_ID ? "bg-accent-soft ring-1 ring-accent" : "bg-ink/4 hover:bg-ink/6")}>
+            <span className="block text-sm text-ink">{t("Dùng proxy hệ thống")}</span>
+            <span className="block text-xs text-ink-2">{t("Dùng cấu hình mạng hiện tại của máy, không cần nhập địa chỉ proxy.")}</span>
+          </button>
+        </li>
         {choices.map(({ proxy: p, users }) => {
           const on = value === p.id;
           return (

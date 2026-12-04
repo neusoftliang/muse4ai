@@ -35,6 +35,7 @@ const [appDir] = await packager({
   executableName: "Muse4AI",
   platform: "win32",
   arch: "x64",
+  download: { checksums: JSON.parse(fs.readFileSync(path.join(root, "node_modules/electron/checksums.json"), "utf8")) },
   out: path.join(out, "pkg"),
   overwrite: true,
   asar: true,

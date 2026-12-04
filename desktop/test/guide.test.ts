@@ -13,6 +13,7 @@ import { SERVER_INSTRUCTIONS } from "../src/shared/api/mcpProtocol";
 import { installSkill, safeRelative, skillTarget, SkillInstallError } from "../src/main/skillInstall";
 import { quotaPanelText } from "../src/shared/quota";
 import { setLocale, t } from "../src/shared/i18n";
+import { pickGuide } from "../src/renderer/lib/guideLocale";
 import { makeApi, mcpPost, modernMeta, type ApiRig } from "./apiHelpers";
 import { makeHarness, seedAccounts, type Harness } from "./helpers";
 
@@ -48,6 +49,12 @@ describe("Guide content (R3-APP.3–5)", () => {
     expect(search(index, "zzqq")).toEqual([]);
     expect(SUGGESTED_PATHS).toHaveLength(3);
     for (const p of SUGGESTED_PATHS) expect(doc(p.replace("/docs/", "")), p).toBeDefined();
+  });
+
+  it("Simplified Chinese guide articles can be found by their translated content", () => {
+    const index = buildIndex("en", (value) => pickGuide(value, "zh-CN"));
+    expect(search(index, "队列").map((entry) => entry.path)).toContain("/docs/queue");
+    expect(pickGuide(doc("install")!.title, "zh-CN")).toBe("安装 Muse4AI");
   });
 
   it("AC-APP-GUIDE-08: each main screen's '?' opens its own article", () => {

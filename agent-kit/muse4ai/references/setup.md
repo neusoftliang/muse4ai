@@ -1,13 +1,13 @@
 # Connect to Muse4AI
 
-Muse4AI runs on the user's Windows PC. It offers:
+Muse4AI runs on the user's Windows PC or Mac. It offers:
 
 - an MCP server at `http://127.0.0.1:47821/mcp` (default port; the user can change it in Settings › API & agent);
 - a REST API at `http://127.0.0.1:47821/v1`.
 
 Every request needs the header `Authorization: Bearer msk_YOUR_KEY`. The user creates the key in Muse4AI › Settings › API & agent and sees it only once. Never ask the user to paste the key into chat if their client has a secure place for it; never put it in a URL.
 
-## Agent on the same PC
+## Agent on the same computer
 
 Use the local address. Examples (replace `msk_YOUR_KEY`):
 

@@ -231,8 +231,8 @@ export const DOCS_START: DocArticle[] = [
         vi: "Chuẩn bị thư mục trên máy còn đủ chỗ lưu kết quả.",
       },
       {
-        en: "Have your Muse sign-in details and a working proxy ready if you want to finish account setup now.",
-        vi: "Chuẩn bị thông tin đăng nhập Muse và proxy hoạt động nếu muốn thiết lập tài khoản ngay.",
+        en: "Have your Muse sign-in details ready if you want to finish account setup now.",
+        vi: "Chuẩn bị thông tin đăng nhập Muse nếu muốn thiết lập tài khoản ngay.",
       },
     ],
     steps: [
@@ -263,8 +263,8 @@ export const DOCS_START: DocArticle[] = [
           vi: "3. Chuẩn bị proxy và tài khoản",
         },
         body: {
-          en: "Add a working proxy, then add your Muse account and sign in in its separate window. You can skip setup, but jobs cannot run until an account is ready. See [Add a Muse account](/docs/add-muse-account).",
-          vi: "Thêm proxy hoạt động, rồi thêm tài khoản Muse và đăng nhập trong cửa sổ riêng. Bạn có thể chọn Bỏ qua, nhưng cần tài khoản sẵn sàng thì lượt mới chạy được. Xem [Thêm tài khoản Muse](/docs/add-muse-account).",
+          en: "Add your Muse account and sign in in its separate window. New accounts follow the system proxy by default. You can also choose a custom proxy for the account. See [Add a Muse account](/docs/add-muse-account).",
+          vi: "Thêm tài khoản Muse và đăng nhập trong cửa sổ riêng. Tài khoản mới mặc định dùng proxy hệ thống. Bạn cũng có thể chọn proxy riêng. Xem [Thêm tài khoản Muse](/docs/add-muse-account).",
         },
       },
       {

@@ -12,6 +12,7 @@ import { InvalidMediaError, type MediaStore } from "./media";
 import type { Repo } from "./repo";
 import { makeZip } from "./zip";
 import { t } from "../shared/i18n";
+import { readDiagnosticEntries } from "./logger";
 
 // Library, reference, batch-file and diagnostics operations used by the IPC layer.
 
@@ -252,6 +253,10 @@ export class Services {
   }
 
   // ---------------------------------------------------------------- diagnostics (R20, AC-SEC-05)
+  diagnosticEntries() {
+    return readDiagnosticEntries(this.d.logFiles());
+  }
+
   diagnosticsZip(): Buffer {
     const snap = this.d.coord.snapshot();
     const summary = {

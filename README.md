@@ -6,7 +6,7 @@
 
 **Let your AI agent make the pictures and the videos.**
 
-Muse4AI runs on your own Windows PC and hands your Muse session to ChatGPT, Claude,
+Muse4AI runs on your Windows PC or Mac and hands your Muse session to ChatGPT, Claude,
 Cursor, Codex, n8n or anything else that speaks **REST**, **MCP** or **OAuth** —
 with no cloud middleman and no per-seat fee.
 
@@ -19,7 +19,8 @@ with no cloud middleman and no per-seat fee.
 ![Website muse4ai.andrewbabo.com](https://img.shields.io/badge/website-muse4ai.andrewbabo.com-1A50D7?style=flat-square)
 ![MIT licensed](https://img.shields.io/badge/license-MIT-2D664D?style=flat-square)
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-1A50D7?style=flat-square)
-![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-5F5A52?style=flat-square)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-1A50D7?style=flat-square)
+![Node.js 22.12+](https://img.shields.io/badge/Node.js-22.12%2B-5F5A52?style=flat-square)
 ![848 tests](https://img.shields.io/badge/tests-848-2D664D?style=flat-square)
 ![v2.0.0-beta.35](https://img.shields.io/badge/version-2.0.0--beta.35-B4762B?style=flat-square)
 
@@ -36,7 +37,7 @@ with no cloud middleman and no per-seat fee.
                        ▼
               ┌─────────────────────┐
               │   Muse4AI on your PC│   local library, queue,
-              │   (Windows app)     │   keys, tokens, history
+              │   (desktop app)     │   keys, tokens, history
               └─────────────────────┘
                        │
                        │  your own signed-in Muse session
@@ -45,8 +46,9 @@ with no cloud middleman and no per-seat fee.
 ```
 
 Nothing is relayed through a server we run. The app talks to Muse from your machine,
-with your session, and keeps every result, key and token in
-`%APPDATA%\MuseStudio` on that same machine.
+with your session. Its database, keys and tokens live in `%APPDATA%\MuseStudio`
+on Windows and `~/Library/Application Support/MuseStudio` on macOS. By default,
+generated media is saved in the `Muse4AI` folder inside your Pictures folder.
 
 ## What you can ask an agent to do
 
@@ -113,15 +115,26 @@ with your session, and keeps every result, key and token in
 
 ### 1. Install (easiest)
 
-Grab the installer from the
+On Windows, grab the installer from the
 [download page](https://muse4ai.andrewbabo.com/download), run it, then add your Muse
 account in **Accounts**. Windows will warn that the file is unsigned — choose
 **More info → Run anyway**. After that the app checks for new versions
 by itself and installs them from **Settings › About** — no need to come back here.
 
+On macOS, use the DMG for your Mac (`arm64` for Apple Silicon, `x64` for Intel).
+Open it and drag **Muse4AI** to **Applications**, then add your Muse account in
+**Accounts**. Mac beta builds use ad-hoc signing and are distributed without Apple
+notarization. To update, quit the app and replace it with the copy in the new DMG.
+
+The desktop language picker in the welcome screen and **Settings → General**
+includes **简体中文**. This language also applies to the in-app Guide.
+
+New Muse accounts use the operating system’s proxy settings by default. To use
+a separate proxy, add it under **Settings → Proxy** and select it for the account.
+
 ### 2. Run from source
 
-Needs **Node.js 22+**.
+Needs **Node.js 22.12+**.
 
 ```bash
 cd desktop
@@ -196,8 +209,24 @@ For agents that prefer Markdown: [llms.txt](https://muse4ai.andrewbabo.com/llms.
 cd desktop
 npm test            # 848 tests
 npm run typecheck   # strict TypeScript
-npm run package:win # Windows ZIP + installer inputs
 ```
+
+### Build desktop installers
+
+Run `npm ci` inside `desktop/` before packaging. Each packaging command rebuilds the app.
+
+| Target | Command | Output |
+| --- | --- | --- |
+| Windows x64 | `npm run package:setup` on Windows with Inno Setup 6 | EXE and ZIP in `desktop/release/` |
+| Windows x64 ZIP only | `npm run package:win` | ZIP in `desktop/release/` |
+| macOS Apple Silicon | `npm run package:mac -- arm64` on macOS | DMG in `desktop/release-mac/arm64/` |
+| macOS Intel | `npm run package:mac -- x64` on macOS | DMG in `desktop/release-mac/x64/` |
+
+`npm run package:mac` uses the architecture of the running Node.js process when no
+architecture is supplied. Every downloadable package has a SHA-256 checksum.
+The **Desktop packages** GitHub Actions workflow builds and checks the installers
+on their native platforms. A version tag matching `desktop/package.json` collects
+the packages into a single draft release.
 
 ## Quality checks
 
@@ -221,8 +250,6 @@ an issue is opened automatically.
 - **You own the risk.** The app automates *your* Muse session. Automating a web app can
   break when the site changes, and may not fit Meta's terms of service — read them
   before you rely on it.
-- **Windows first.** macOS and Linux builds are not packaged or tested yet; the core
-  code does not depend on Windows, so porting is on the roadmap.
 - **No cloud account.** There is no sign-up, no telemetry server and no subscription.
 
 ## License

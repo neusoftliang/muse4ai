@@ -35,11 +35,38 @@ export interface GatewayEnv {
 }
 
 export type ConnectFailure = "session" | "wake" | "token" | "socket" | "handshake" | "challenge";
+type HttpStage = "session" | "wake" | "token" | "notary" | "list";
+type SafeBody = Record<string, string | number | boolean>;
+
+function summarizeHttpBody(value: unknown): SafeBody {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { jsonObject: false };
+  const raw = value as Record<string, unknown>;
+  const result: SafeBody = { jsonObject: true };
+  for (const field of ["status", "state", "vm_state", "code", "error_code", "success", "retry_after"]) {
+    const item = raw[field];
+    if (typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)) || (typeof item === "string" && /^[a-z0-9_-]{1,40}$/i.test(item))) result[field] = item;
+  }
+  const error = raw.error;
+  const errorCode = error && typeof error === "object" ? (error as { code?: unknown }).code : error;
+  if (typeof errorCode === "string" && /^[a-z0-9_-]{1,40}$/i.test(errorCode)) result.errorCode = errorCode;
+  result.hasEndpoint = Boolean(raw.endpoint_url ?? raw.endpointUrl);
+  result.hasVmId = Boolean(raw.vm_id ?? raw.vmId);
+  result.hasToken = Boolean(raw.token);
+  result.hasNotaryToken = Boolean(raw.notary_token ?? raw.notaryToken);
+  return result;
+}
 /** Longest wait for a suspended Muse machine to report RUNNING after a wake request. */
 export const VM_WAKE_WAIT_MS = 90_000;
 /** A missing state is treated as running (older responses); any other non-running state is woken first. */
 export function vmRunning(state: unknown): boolean {
   return typeof state !== "string" || state === "" || /^(running|live|ready)$/i.test(state);
+}
+
+/** UNKNOWN can lag behind an assigned VM. The token and handshake still have to succeed. */
+function canTryUnknownVm(info: Record<string, unknown>, vmId: string): boolean {
+  return typeof info.vm_state === "string" && info.vm_state.toUpperCase() === "UNKNOWN"
+    && info.status === "assigned" && !!vmId && (info.vm_id ?? info.vmId) === vmId
+    && Boolean(info.endpoint_url ?? info.endpointUrl);
 }
 export class GatewayError extends Error {
   constructor(
@@ -94,6 +121,7 @@ export class GatewayClient {
   closed: { at: number; code: number | null } | null = null;
   errors: string[] = [];
   private handshakeWaiter: ((m: Uint8Array) => void) | null = null;
+  private httpTrace = new Map<HttpStage, { status: number | null; attempts: number; body: SafeBody }>();
 
   constructor(private env: GatewayEnv) {}
 
@@ -106,6 +134,7 @@ export class GatewayClient {
    * is retried once after a wake request. Throws GatewayError(connect_failed).
    */
   async connect(): Promise<{ vmState: string | null; woke: boolean }> {
+    this.httpTrace.clear();
     try {
       return await this.connectOnce(false);
     } catch (err) {
@@ -114,9 +143,19 @@ export class GatewayClient {
     }
   }
 
+  recordHttp(stage: HttpStage, status: number | null, body: unknown): void {
+    this.httpTrace.set(stage, { status, attempts: (this.httpTrace.get(stage)?.attempts ?? 0) + 1, body: summarizeHttpBody(body) });
+  }
+
+  httpDiagnostics() {
+    return Array.from(this.httpTrace, ([stage, response]) => ({ stage, ...response }));
+  }
+
   private async readSession(): Promise<{ info: Record<string, unknown>; status: number }> {
     const r = await this.env.fetch("/api/session?vm_state=live", { headers: { "x-app-id": APP_ID } }).catch(() => null);
-    const info = (r?.ok ? ((await r.json().catch(() => ({}))) ?? {}) : {}) as Record<string, unknown>;
+    const body = await r?.json().catch(() => null);
+    this.recordHttp("session", r?.status ?? null, body);
+    const info = (r?.ok ? (body ?? {}) : {}) as Record<string, unknown>;
     return { info, status: r?.status ?? 0 };
   }
 
@@ -133,11 +172,12 @@ export class GatewayClient {
     while (this.env.now() - t0 < VM_WAKE_WAIT_MS) {
       if (this.env.now() - lastWake >= 10_000) {
         lastWake = this.env.now();
-        await this.env.fetch("/api/hatch/vm/wake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vm_id: vmId, retry_count: retry++ }) }).catch(() => null);
+        const response = await this.env.fetch("/api/hatch/vm/wake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vm_id: vmId, retry_count: retry++ }) }).catch(() => null);
+        this.recordHttp("wake", response?.status ?? null, await response?.json().catch(() => null));
       }
       await new Promise<void>((res) => this.env.setTimeout(res, 2_000));
       info = (await this.readSession()).info;
-      if (vmRunning(info.vm_state)) return info;
+      if (vmRunning(info.vm_state) || canTryUnknownVm(info, vmId)) return info;
     }
     throw new GatewayError("Máy chạy Muse của tài khoản chưa thức dậy", "connect_failed", { step: "wake" });
   }
@@ -158,23 +198,26 @@ export class GatewayClient {
     }
     if (!vm && host.endsWith(".metaaivm.com")) vm = host.split(".")[0];
     let woke = false;
-    if (forceWake || !vmRunning(info.vm_state)) {
+    if (forceWake || (!vmRunning(info.vm_state) && !canTryUnknownVm(info, vm))) {
       if (!vm) throw new GatewayError("Muse chưa cấp máy chạy cho phiên này", "connect_failed", { step: "session", status: s.status });
       info = { ...info, ...(await this.wake(vm)) };
       woke = true;
     }
     const tr = await this.env.fetch("/api/hatch/token", { method: "POST", headers: H, body: JSON.stringify({ vmAddress: endpoint, vmName: vm }) }).catch(() => null);
-    const tok = (tr?.ok ? await tr.json().catch(() => ({})) : {}) as Record<string, unknown>;
+    const tokenBody = await tr?.json().catch(() => null);
+    this.recordHttp("token", tr?.status ?? null, tokenBody);
+    const tok = (tr?.ok ? (tokenBody ?? {}) : {}) as Record<string, unknown>;
     if (typeof tok.token !== "string" || !tok.token) throw new GatewayError("Không lấy được mã kết nối của Muse", "connect_failed", { step: "token", status: tr?.status ?? 0 });
     let notary = typeof tok.notary_token === "string" ? tok.notary_token : "";
     try {
       const nr = await this.env.fetch("/api/hatch/noise-notary-token", { method: "POST", headers: H, body: JSON.stringify({ vmName: vm }) });
+      const nt = (await nr.json().catch(() => null)) as Record<string, unknown> | null;
+      this.recordHttp("notary", nr.status, nt);
       if (nr.ok) {
-        const nt = (await nr.json()) as Record<string, unknown>;
-        if (typeof nt.notaryToken === "string" && nt.notaryToken) notary = nt.notaryToken.trim();
+        if (typeof nt?.notaryToken === "string" && nt.notaryToken) notary = nt.notaryToken.trim();
       }
     } catch {
-      /* optional */
+      this.recordHttp("notary", null, null);
     }
     const q = new URLSearchParams({ vm_id: vm, auth_token: tok.token });
     if (notary) q.set("notary_token", notary);

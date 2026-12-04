@@ -5,6 +5,7 @@ import { EXEC_DEFAULTS, type ExecMode, type ExecPath } from "../shared/execution
 import { API_DEFAULT_PORT } from "../shared/api/constants";
 import { DEFAULT_LOCALE } from "../shared/i18n";
 import { IN_FLIGHT, TERMINAL } from "../shared/jobMachine";
+import { SYSTEM_PROXY_ID, SYSTEM_PROXY_LABEL } from "../shared/proxyShare";
 import type {
   Account,
   Asset,
@@ -417,6 +418,13 @@ export class Repo {
   getProxy(id: string): Proxy | null {
     const r = this.db.prepare("SELECT * FROM proxies WHERE id=?").get(id) as Row | undefined;
     return r ? this.mapProxy(r) : null;
+  }
+  ensureSystemProxy(now: number): Proxy {
+    const existing = this.getProxy(SYSTEM_PROXY_ID);
+    if (existing) return existing;
+    this.db.prepare("INSERT INTO proxies(id,label,scheme,host,port,health,created_at,rev) VALUES(?,?,?,?,?,?,?,?)")
+      .run(SYSTEM_PROXY_ID, SYSTEM_PROXY_LABEL, "system", "", 0, "healthy", now, this.nextRev());
+    return this.getProxy(SYSTEM_PROXY_ID)!;
   }
   proxySecretRef(id: string): string | null {
     const r = this.db.prepare("SELECT secret_ref FROM proxies WHERE id=?").get(id) as { secret_ref: string | null } | undefined;

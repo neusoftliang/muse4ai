@@ -11,7 +11,7 @@ import { EVENT_BATCH_MS, HEARTBEAT_MS } from "../shared/constants";
 import { UI_MAX_RANGE } from "../shared/execution";
 import type { EventBatchItem } from "../shared/ipc";
 import { formatDateTime, formatNumber } from "../shared/format";
-import { getLocale, isLocale, resolveStartLocale, setLocale, t } from "../shared/i18n";
+import { DEFAULT_LOCALE, getLocale, isLocale, localeFromAcceptLanguage, resolveStartLocale, setLocale, t } from "../shared/i18n";
 import { registerSecret } from "../shared/redact";
 import type { CapabilityKey, JobKind } from "../shared/types";
 import type { AuthMeResponse } from "../shared/vibes";
@@ -128,7 +128,7 @@ function main(): void {
   }
   app.setAppUserModelId(AUMID);
   if (process.platform === "win32") app.setToastActivatorCLSID(TOAST_ACTIVATOR_CLSID);
-  Menu.setApplicationMenu(null);
+  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
   app.on("window-all-closed", () => {
     /* keep running in tray; quit is explicit */
   });
@@ -151,6 +151,9 @@ async function boot(): Promise<void> {
   // R120: the UI language is a setting in the store, mirrored in a tiny file so dialogs shown before the store opens
   // (corrupt store, failed migration) already use it.
   const localeFile = path.join(roaming, "ui-locale");
+  const preferredLocale = localeFromAcceptLanguage(app.getPreferredSystemLanguages()[0]);
+  const systemLocale = preferredLocale === "zh-CN" ? preferredLocale : DEFAULT_LOCALE;
+  setLocale(systemLocale);
   let bootFileLocale: string | null = null;
   try {
     const saved = fs.readFileSync(localeFile, "utf8").trim();
@@ -159,7 +162,7 @@ async function boot(): Promise<void> {
       setLocale(saved);
     }
   } catch {
-    /* first run: DEFAULT_LOCALE (English) */
+    /* no mirror yet: use the first-run language */
   }
   const logger = new Logger(paths.logs);
   const launchRoute = routeFromArgv(process.argv);
@@ -435,6 +438,7 @@ async function boot(): Promise<void> {
       ch = new ElectronHttpChannel({
         openPage: () => accounts.channelPage(id),
         script: () => (gwScript ??= fs.readFileSync(path.join(__dirname, "gateway-page.js"), "utf8")),
+        log: (level, message, data) => logger.log(level, "http", message, { accountId: id, alias: repo.getAccount(id)?.alias, ...data }),
       });
     }
     channels.set(id, ch);
@@ -528,7 +532,7 @@ async function boot(): Promise<void> {
 
   // ---------- Build 3.3 updates + rollback (AC-UPD, AC-RBK). Test mode may point at a lab release on 127.0.0.1.
   const testUpdateUrl = TEST ? process.env.MUSE4AI_UPDATE_URL : undefined;
-  const updater = new Updater({
+  const updater = process.platform === "win32" ? new Updater({
     version: app.getVersion(),
     schema: SCHEMA_VERSION,
     manifestUrl: testUpdateUrl || `${SITE_URL}${UPDATE_MANIFEST_PATH}`,
@@ -538,7 +542,7 @@ async function boot(): Promise<void> {
     roamingDir: paths.roaming,
     layout: detectInstall(process.execPath, app.getVersion()),
     autoCheck: () => coord.settings().updateCheck,
-    locale: () => getLocale(),
+    locale: () => getLocale() === "vi" ? "vi" : "en",
     diskFree,
     inFlight: () => coord.inFlightCount(),
     spawnDetached: (file, args, opts) => {
@@ -551,9 +555,9 @@ async function boot(): Promise<void> {
     // AC-UPD-04: once per version, in the app and (when the window is not in front) as a Windows notification.
     announce: (version) => notify({ kind: "info", title: `Có bản mới: ${version}`, body: "Mở Cài đặt › Giới thiệu để tải và cài — dữ liệu được giữ nguyên.", route: "/settings/about" }),
     log: (l, m, d) => logger.log(l, "update", m, d),
-  });
+  }) : undefined;
   try {
-    updater.init(readSchemaVersion(repo.db));
+    updater?.init(readSchemaVersion(repo.db));
   } catch (e) {
     logger.log("warn", "update", "init failed", { error: String(e) });
   }
@@ -594,8 +598,10 @@ async function boot(): Promise<void> {
       title: BRAND.name,
       icon,
       backgroundColor: "#F6F3EC",
-      titleBarStyle: "hidden",
-      titleBarOverlay: { color: "#F6F3EC", symbolColor: "#1C1A17", height: 44 },
+      ...(process.platform !== "darwin" && {
+        titleBarStyle: "hidden",
+        titleBarOverlay: { color: "#F6F3EC", symbolColor: "#1C1A17", height: 44 },
+      }),
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         sandbox: true,
@@ -736,7 +742,8 @@ async function boot(): Promise<void> {
   }
 
   function createTray(): void {
-    const img = nativeImage.createFromPath(resourcePath("tray.png"));
+    const filename = process.platform === "darwin" ? "trayTemplate.png" : "tray.png";
+    const img = nativeImage.createFromPath(resourcePath(filename));
     tray = new Tray(img.isEmpty() ? nativeImage.createFromPath(icon) : img);
     tray.setContextMenu(trayMenu());
     tray.on("click", () => showWindow());
@@ -755,7 +762,7 @@ async function boot(): Promise<void> {
     if (quitting) return;
     quitting = true;
     logger.log("info", "app", "quit", { inFlight: coord.inFlightCount() });
-    updater.stop();
+    updater?.stop();
     api.killNow();
     void api.shutdown();
     void coord.stop();
@@ -917,7 +924,7 @@ async function boot(): Promise<void> {
     }
     refreshShortcuts();
     coord.revalidateSessions();
-    updater.schedule();
+    updater?.schedule();
     logger.log("info", "app", "after first frame", { via, ms: Date.now() - t0 });
   };
   const dispatcher = new IpcDispatcher(coord, services, shellOps, {
@@ -942,6 +949,7 @@ async function boot(): Promise<void> {
     if (route) logger.log("info", "notice", "clicked", { route, via: "relaunch" });
     showWindow(route ?? undefined);
   });
+  if (process.platform === "darwin") app.on("activate", () => showWindow());
   app.on("before-quit", (e) => {
     if (!quitting) {
       e.preventDefault();
@@ -954,8 +962,8 @@ async function boot(): Promise<void> {
   mark("core");
   createTray();
   // R124: a language picked in the EXE installer (written to ui-locale) is the first choice when none is saved yet.
-  const startLocale = resolveStartLocale(coord.hasStoredSetting("language") ? coord.settings().language : null, bootFileLocale);
-  if (startLocale.persist) coord.setSetting("language", startLocale.locale);
+  const startLocale = resolveStartLocale(coord.hasStoredSetting("language") ? coord.settings().language : null, bootFileLocale, systemLocale);
+  if (startLocale.persist || startLocale.locale !== coord.settings().language) coord.setSetting("language", startLocale.locale);
   applyLocale(startLocale.locale);
   await coord.init({ deferSessionChecks: true });
   mark("queue");

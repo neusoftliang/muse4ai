@@ -4,6 +4,9 @@ import type { Catalog } from "../index";
 // Keys are the exact Vietnamese source texts (with {placeholders}); `{n|one|other}` picks the English plural.
 
 export default {
+  "{stateNote}. Mở nhật ký để xem lỗi trước khi chạy lại.": "{stateNote}. Open the error log before resuming.",
+  "Không thể xoá proxy hệ thống.": "The system proxy option cannot be deleted.",
+  "Chọn proxy riêng trong cài đặt của tài khoản.": "Choose a separate proxy in the account settings.",
   // main/accounts.ts
   "Muse4AI — {id} · việc": "Muse4AI — {id} · work",
   "Vibes đang tắt cho tài khoản này": "Vibes is disabled for this account",
@@ -36,6 +39,7 @@ export default {
   "Muse yêu cầu đăng nhập": "Muse requires sign-in",
   "Muse chưa sẵn sàng (phiên {status}{value})": "Muse is not ready (session {status}{value})",
   "Máy ảo Muse chưa khởi động xong": "The Muse virtual machine has not finished starting",
+  "Máy ảo Muse chưa khởi động xong (wake HTTP {wakeStatus} · session HTTP {sessionStatus} · VM {state})": "The Muse virtual machine is not ready (wake HTTP {wakeStatus} · session HTTP {sessionStatus} · VM {state})",
   "Không tìm thấy ô nhập tin nhắn của Muse": "Could not find the Muse message input",
   "Trang Muse chưa sẵn sàng": "The Muse page is not ready",
   "Ảnh tham chiếu không còn trên máy": "The reference image is no longer on this computer",

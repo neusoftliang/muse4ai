@@ -1,7 +1,7 @@
 import { AGENTS } from "./agents";
 import { DOCS } from "./docs";
 import { fold, pick } from "./i18n";
-import type { Locale } from "./types";
+import type { L, Locale } from "./types";
 import { USE_CASES } from "./usecases";
 
 export interface SearchEntry {
@@ -17,24 +17,24 @@ export interface SearchEntry {
 }
 
 /** Search index for one language, built from content only (R3-WEB.11, R3-APP.5). */
-export function buildIndex(locale: Locale): SearchEntry[] {
+export function buildIndex(locale: Locale, read: (value: L) => string = (value) => pick(value, locale)): SearchEntry[] {
   const out: SearchEntry[] = [];
   for (const d of DOCS) {
-    const title = pick(d.title, locale);
-    const summary = pick(d.summary, locale);
-    const body = d.steps.map((s) => `${pick(s.title, locale)} ${pick(s.body, locale)}`).join(" ");
+    const title = read(d.title);
+    const summary = read(d.summary);
+    const body = d.steps.map((s) => `${read(s.title)} ${read(s.body)}`).join(" ");
     out.push({ path: `/docs/${d.slug}`, kind: "doc", title, summary, haystack: fold(`${title} ${summary} ${body}`), titleKey: fold(title) });
   }
   for (const a of AGENTS) {
     if (a.status === "hidden") continue;
     const title = a.name;
-    const summary = pick(a.summary, locale);
+    const summary = read(a.summary);
     out.push({ path: `/agents/${a.slug}`, kind: "agent", title, summary, haystack: fold(`${a.name} ${a.vendor} ${summary}`), titleKey: fold(title) });
   }
   for (const u of USE_CASES) {
-    const title = pick(u.title, locale);
-    const summary = pick(u.summary, locale);
-    out.push({ path: `/use-cases/${u.slug}`, kind: "usecase", title, summary, haystack: fold(`${title} ${summary} ${pick(u.who, locale)}`), titleKey: fold(title) });
+    const title = read(u.title);
+    const summary = read(u.summary);
+    out.push({ path: `/use-cases/${u.slug}`, kind: "usecase", title, summary, haystack: fold(`${title} ${summary} ${read(u.who)}`), titleKey: fold(title) });
   }
   return out;
 }

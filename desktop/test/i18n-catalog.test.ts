@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG, CATALOG_PARTS } from "../src/shared/i18n/catalog";
+import chinese from "../src/shared/i18n/catalog/zh-CN";
 import { findTexts } from "./i18nKeys";
 
 // Build 2.0 AC-I18N-03 — every Vietnamese UI text in the source has English, renderer text goes through t(), and the
@@ -31,6 +32,13 @@ describe("AC-I18N-03 translation coverage", () => {
   it("renderer JSX text and visible attributes always go through t()", () => {
     const raw = texts.filter((x) => x.raw).map((x) => `${x.file}:${x.line}  ${JSON.stringify(x.key)}`);
     expect(raw, `untranslated renderer text:\n${raw.join("\n")}`).toEqual([]);
+  });
+
+  it("the Simplified Chinese catalog covers every key and preserves placeholders", () => {
+    expect(Object.keys(chinese).sort()).toEqual(Object.keys(CATALOG).sort());
+    for (const [key, translation] of Object.entries(chinese)) {
+      expect(names(translation, PH), key).toEqual(names(key, PH));
+    }
   });
 
   it("English entries use only placeholders their key has, and plurals refer to a key placeholder", () => {

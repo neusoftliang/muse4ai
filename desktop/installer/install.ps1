@@ -48,10 +48,10 @@ $localeFile = Join-Path $roamingDir 'ui-locale'
 $savedLang = ''
 if (Test-Path $localeFile) {
   try { $savedLang = (Get-Content $localeFile -Raw -ErrorAction Stop).Trim() } catch { $savedLang = '' }
-  if ($savedLang -ne 'en' -and $savedLang -ne 'vi') { $savedLang = '' }
+  if ($savedLang -notin @('en', 'vi', 'zh-CN')) { $savedLang = '' }
 }
 $explicitLang = [bool]$Lang
-if (-not $Lang) { $Lang = if ($savedLang) { $savedLang } else { 'en' } }
+if (-not $Lang) { $Lang = if ($savedLang -eq 'vi') { 'vi' } else { 'en' } }
 function T([string]$en, [string]$vi) { if ($Lang -eq 'vi') { return $vi } else { return $en } }
 
 function Say([string]$msg, [string]$color = 'Gray') { Write-Host $msg -ForegroundColor $color }

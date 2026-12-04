@@ -1,4 +1,4 @@
-name: Windows EXE
+name: Desktop packages
 
 on:
   workflow_dispatch:
@@ -7,19 +7,23 @@ on:
       - '**'
     paths:
       - 'desktop/**'
+      - 'content/**'
+      - 'agent-kit/**'
       - '.github/workflows/windows-release.yml'
     tags:
       - 'v*'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'content/**'
+      - 'agent-kit/**'
       - '.github/workflows/windows-release.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-exe-${{ github.ref }}
+  group: desktop-packages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -91,16 +95,87 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  package-mac:
+    name: Package macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Check release version
+        run: |
+          node --input-type=module -e "import { assertReleaseTag } from './scripts/release-policy.mjs'; import fs from 'node:fs'; assertReleaseTag(process.env.GITHUB_REF, JSON.parse(fs.readFileSync('package.json')).version);"
+      - run: npm ci
+      - name: Build macOS DMG
+        run: npm run package:mac -- ${{ matrix.arch }}
+      - name: Verify DMG and launch packaged app
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          image="Muse4AI-$version-mac-$PACKAGE_ARCH.dmg"
+          cd "release-mac/$PACKAGE_ARCH"
+          shasum -a 256 -c "$image.sha256.txt"
+          smoke=$(mktemp -d "$RUNNER_TEMP/muse4ai-smoke.XXXXXX")
+          mkdir "$smoke/mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$smoke/mount" "$image"
+          trap 'hdiutil detach "$smoke/mount"' EXIT
+          app="$smoke/Muse4AI.app"
+          test "$(readlink "$smoke/mount/Applications")" = /Applications
+          ditto "$smoke/mount/Muse4AI.app" "$app"
+          hdiutil detach "$smoke/mount"
+          trap - EXIT
+          codesign --verify --deep --strict "$app"
+          expected_arch=$PACKAGE_ARCH
+          if [[ $PACKAGE_ARCH == x64 ]]; then expected_arch=x86_64; fi
+          test "$(lipo -archs "$app/Contents/MacOS/Muse4AI")" = "$expected_arch"
+          MUSE4AI_TEST=1 MUSE4AI_DATA="$smoke/data" MUSE4AI_DEBUG=1 "$app/Contents/MacOS/Muse4AI" > "$smoke/app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" || true' EXIT
+          for attempt in {1..90}; do
+            if ! kill -0 "$app_pid" 2>/dev/null; then break; fi
+            if grep -q '"scope":"app","msg":"startup"' "$smoke/app.log"; then exit 0; fi
+            sleep 1
+          done
+          cat "$smoke/app.log"
+          exit 1
+      - name: Upload downloadable installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Muse4AI-macOS-${{ matrix.arch }}-${{ github.run_number }}
+          path: |
+            desktop/release-mac/${{ matrix.arch }}/*.dmg
+            desktop/release-mac/${{ matrix.arch }}/*.sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-    needs: package
+    needs: [package, package-mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: Muse4AI-Windows-${{ github.run_number }}
+          pattern: Muse4AI-*-${{ github.run_number }}
+          merge-multiple: true
           path: release
       - name: Create draft GitHub release
         env:
@@ -108,4 +183,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$RELEASE_TAG" release/* --verify-tag --draft --title "Muse4AI $RELEASE_TAG" --notes "Windows x64: EXE installer, fallback ZIP and SHA-256 checksums. Unsigned beta; preserves local data."
+          gh release create "$RELEASE_TAG" release/* --verify-tag --draft --title "Muse4AI $RELEASE_TAG" --notes "Windows x64 EXE and ZIP, macOS Apple Silicon and Intel DMGs, and SHA-256 checksums. Beta packages: Windows is unsigned and macOS is ad-hoc signed without Apple notarization."

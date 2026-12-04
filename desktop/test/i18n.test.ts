@@ -61,9 +61,29 @@ describe("AC-I18N-08 English is the default language", () => {
     expect(resolveStartLocale(repo.getSettings(defaultSettings("C:/lib")).language, "en")).toEqual({ locale: "vi", persist: false });
     db.close();
   });
-  it("the setting accepts only vi / en", () => {
+  it("the setting accepts supported languages", () => {
     expect(SETTINGS_VALIDATORS.language.safeParse("en").success).toBe(true);
+    expect(SETTINGS_VALIDATORS.language.safeParse("zh-CN").success).toBe(true);
     expect(SETTINGS_VALIDATORS.language.safeParse("fr").success).toBe(false);
+  });
+});
+
+describe("Simplified Chinese", () => {
+  it("uses the first-run fallback and respects existing choices", () => {
+    expect(resolveStartLocale(null, null, "zh-CN").locale).toBe("zh-CN");
+    expect(resolveStartLocale("en", "zh-CN", "zh-CN").locale).toBe("en");
+    expect(resolveStartLocale(null, "zh-CN").locale).toBe("zh-CN");
+  });
+
+  it("localizes contextual labels, counts and stored errors", () => {
+    setLocale("zh-CN");
+    expect(tc("nav", "Tài khoản")).toBe("账号");
+    expect(t("Hàng chờ")).toBe("队列");
+    expect(t("Huỷ {canCancelCount} lượt?", { canCancelCount: 4 })).toBe("取消 4 个任务？");
+    expect(t("Tỷ lệ sử dụng tùy chỉnh")).toBe("Tỷ lệ sử dụng tùy chỉnh");
+    expect(t("Khoá API sai hoặc đã bị thu hồi")).toBe("API 密钥无效或已撤销");
+    expect(t("Proxy đang dùng cho Mây")).toContain("Mây");
+    expect(formatDate(new Date(2026, 10, 2).getTime())).toBe("2026年11月2日");
   });
 });
 
@@ -113,6 +133,7 @@ describe("AC-I18N-06 API language from Accept-Language", () => {
     expect(localeFromAcceptLanguage("de, fr")).toBeNull();
     expect(localeFromAcceptLanguage("")).toBeNull();
     expect(localeFromAcceptLanguage("en;q=0, vi")).toBe("vi");
+    expect(localeFromAcceptLanguage("zh-Hans-CN,en;q=0.5")).toBe("zh-CN");
   });
   it("tl() translates for an explicit language without touching the app language", () => {
     expect(tl("en", "Khoá API sai hoặc đã bị thu hồi")).toBe("Invalid or revoked API key");
