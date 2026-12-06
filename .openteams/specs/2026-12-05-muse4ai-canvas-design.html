@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse4AI 无限画布 · 产品需求文档</title>
+<style>
+:root{color-scheme:light;--ink:#17263a;--muted:#4c6075;--blue:#16469e;--line:#dbe4ef;--paper:#fff;--wash:#f4f8fd}
+*{box-sizing:border-box}body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft Yahei",sans-serif}
+main{width:min(980px,calc(100% - 32px));margin:32px auto 70px}
+header,section{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,34px);margin-bottom:16px}header{background:linear-gradient(135deg,#eaf4ff,#fff 77%);padding-block:40px}h1,h2,h3,p{margin:0 0 11px}h1{font-size:clamp(30px,5vw,48px);line-height:1.2;letter-spacing:-.035em}h2{font-size:23px}h3{font-size:17px;margin-top:19px}.meta,.muted{color:var(--muted)}.lead{font-size:18px;max-width:43em}nav{display:flex;gap:10px 20px;flex-wrap:wrap;margin-top:18px}a{color:var(--blue)}nav a{text-decoration:none;border-bottom:1px solid #b8c9e2}
+ul,ol{margin:8px 0 14px;padding-left:1.45em}li+li{margin-top:5px}code{font-family:ui-monospace,monospace}.table{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:520px;margin:8px 0 12px}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}th{background:var(--wash);font-weight:650}.mock{display:flex;flex-direction:column;min-height:360px;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#f5f6f8;margin:15px 0}
+.mock-title{padding:12px 16px;color:var(--muted);font-size:.84rem}
+.chip{border-radius:6px;background:#e8f1ff;color:var(--blue);padding:2px 7px}
+.flow{display:grid;flex:1;grid-template-columns:1fr auto 1.25fr auto 1.25fr;gap:9px;align-items:center;padding:24px 16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0;font-size:.86rem}
+.card strong{display:block;margin-bottom:5px}.arrow{color:var(--blue)}
+.mock-dock{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;padding:0 12px 12px;font-size:.78rem}
+.mock-tools,.mock-history{display:flex;align-items:center;justify-content:center;gap:3px;padding:5px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.mock-tools{grid-column:2;box-shadow:0 4px 14px #17263a17}
+.mock-history{grid-column:3;justify-self:end;background:#fafbfd}
+.mock-dock span{padding:4px 7px;white-space:nowrap}
+.mock-history span:last-child{border-left:1px solid var(--line);padding-left:9px}
+.mock-history .unavailable{color:#64748b}
+.callout{padding:12px 15px;border-left:3px solid #477bce;background:#eef5ff;border-radius:4px}.key{white-space:nowrap}
+@media(max-width:680px){.mock-dock{grid-template-columns:1fr;justify-items:center}.mock-tools,.mock-history{grid-column:1}.mock-history{justify-self:center}}
+@media(max-width:620px){.flow{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:center}}
+@media print{body{background:#fff}main{width:100%;margin:0}header,section{border:0;padding:12px}h2,h3{break-after:avoid}tr,.mock{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="meta">Muse4AI · v1 需求草案 · 2026-12-05</p>
+<h1>无限创作画布</h1>
+<p class="lead">上传图片和视频，连接素材，在图片或视频节点里使用 <code>@</code> 写提示词。生成任务各自进入独立的 Muse 对话，结果回到发起节点所在的画布。</p>
+<nav aria-label="目录"><a href="#design">界面</a><a href="#import">上传素材</a><a href="#nodes">节点与引用</a><a href="#history">撤销与恢复</a><a href="#runs">生成与恢复</a><a href="#acceptance">验收</a></nav>
+</header>
+
+<section id="design">
+<h2>界面与主流程</h2>
+<p>在 Muse4AI 左侧导航增加「画布」。顶部只显示当前画布名。点击名称可切换画布、新建或重命名，选择重命名后才显示输入框。新建时弹出命名对话框，默认选中建议名称，确认后创建并进入新画布，取消时保留当前项目。菜单底部提供「删除画布」，确认后删除项目布局和编辑记录，保留已有素材和任务。删除当前画布后切换到相邻画布，删完时返回新建页。工作区使用浅灰背景、充足留白和底部悬浮功能栏。参考豆包画布截图中的布局，素材和生成节点占据画布主体，沿用 Muse4AI 的字体、颜色和图标。右侧仅在需要查看素材属性或运行记录时展开。</p>
+<div class="mock" role="img" aria-label="画布布局示意，底部中央有上传素材、图片节点、视频节点，右下有撤销、恢复及缩放。中间展示参考图片连接图片节点，图片结果再连接视频节点。">
+<div class="mock-title">镜头试作</div>
+<div class="flow"><div class="card"><strong>参考素材</strong>人物设定.png</div><div class="arrow" aria-hidden="true">→</div><div class="card"><strong>图片节点</strong><span class="chip">@人物设定</span> 保留人物发型，改为夜景。<br>生成 · 结果：首帧 A</div><div class="arrow" aria-hidden="true">→</div><div class="card"><strong>视频节点</strong><span class="chip">@首帧 A</span> 镜头缓慢推近。<br>生成 · 结果：视频 A</div></div>
+<div class="mock-dock">
+<div class="mock-tools"><span>上传素材</span><span>图片节点</span><span>视频节点</span></div>
+<div class="mock-history"><span>撤销</span><span class="unavailable">恢复</span><span>100%</span></div>
+</div>
+</div>
+<p class="muted">布局示意。连到视频节点的是图片节点的某个具体结果版本。</p>
+<ul>
+<li>底部中央的悬浮功能栏提供「上传素材」「图片节点」「视频节点」。右下角放「撤销」「恢复」和缩放百分比，点击缩放百分比可访问缩放与适应全局。没有可撤销或恢复的操作时，对应按钮置灰。</li>
+<li>功能栏和右下角控件固定在画布视口内，平移、缩放或选中节点时仍可操作。窄窗口中历史与缩放控件折到主功能栏下方，维持足够点击空间。</li>
+<li>支持鼠标和触控板平移、缩放、适应全局，支持点选、框选、拖动和删除卡片。点击创建按钮后，节点出现在当前视野的空位，焦点进入提示词。</li>
+<li>图片和视频节点均在卡片内编辑提示词、提交生成并显示运行状态。节点下方只显示最新成功生成的图片或视频。点击「查看会话」在右侧打开对应 Muse 会话；侧栏可发消息、生图或生视频，生成的媒体回填原节点。图片可放大查看，视频默认显示封面，点击播放。</li>
+</ul>
+</section>
+
+<section id="import">
+<h2>上传素材</h2>
+<p>「上传素材」打开本机多选文件对话框。拖入本机文件与按钮使用同一套校验。每次导入可混选 <strong>最多 10 张图片 + 1 个视频</strong>，图片和视频可在同一批导入。画布可重复导入多批。导入成功后逐个生成素材卡，导入阶段只保存到本地。</p>
+<div class="table"><table>
+<thead><tr><th>种类</th><th>格式与文件限制</th><th>用途</th></tr></thead>
+<tbody><tr><td>图片</td><td>PNG、JPEG、WebP。每张 ≤ 20 MiB，任一边 ≤ 8192 px。</td><td>连到图片或视频节点作为参考图。</td></tr>
+<tr><td>视频</td><td>MP4，每个 ≤ 20 MiB，能读取有效尺寸和时长。</td><td>连到视频节点，使用 Muse 的视频编辑能力。</td></tr></tbody></table></div>
+<p>一次选中 11 张图片或 2 个视频时，提示超限并让用户调整本次选择，避免静默截断。单个文件格式有误或导入失败时，保留其余符合要求的文件，并列出失败文件及原因。取消文件选择不产生空卡片或撤销记录。</p>
+</section>
+
+<section id="nodes">
+<h2>图片节点、视频节点与 @ 引用</h2>
+<div class="table"><table><thead><tr><th>节点</th><th>允许输入</th><th>送出的任务</th></tr></thead><tbody>
+<tr><td>图片节点</td><td>提示词，最多 10 张已连线图片</td><td>无图片时文生图，有图片时参考图生图。视频连线当场提示类型不匹配。</td></tr>
+<tr><td>视频节点</td><td>提示词，最多 10 张已连线图片及 1 个已连线 MP4。混合输入的验证范围见下方。</td><td>无素材时文生视频。只有图片时仍上传参考图，使用文生视频的 Muse 提示词前缀 <code>Generate a short video:</code>。有 MP4 时显示「编辑此视频」并使用现有编辑模式。</td></tr>
+</tbody></table></div>
+<p class="callout">导入上限与实际提交能力分别校验。现有记录已验证 1 个 MP4 加 3 张图片。视频编辑首版按这个组合提交。连接到含 MP4 的节点且图片超过 3 张时，保留草稿并提示调整。这个组合属于首版支持范围，后续实测通过后可扩大。</p>
+<ol>
+<li>从素材卡或生成结果的输出端拖线到目标节点输入端。输入区按连线顺序显示缩略图和编号。重复引用同一素材只上传一份。连接新结果时绑定对应的版本。</li>
+<li>在提示词输入 <code>@</code>，候选仅列出<strong>已连到当前节点且可用</strong>的素材。显示缩略图、名称、类型和编号，支持键盘上下选择、回车插入、Esc 关闭。选择后插入可整块删除的引用标记。未匹配时可继续输入普通文本。</li>
+<li>标记保存素材 ID 和连接关系。素材改名后更新显示，调整连线顺序后重算编号。提交时，引用标记按实际发出的附件顺序转为「参考图 1」「源视频」等文字。连接的有效素材都随任务发送，<code>@</code> 用于在指令里明确每份素材的用途。</li>
+<li>断开连线、移除素材或文件缺失时，原提示词内的标记留在原位并显示失效原因。用户可以恢复连线、替换标记或删除它。存在失效标记或缺失的已连线文件时，生成被拦截并定位到对应素材。</li>
+<li>节点只展示最新结果。旧结果仍可在对应会话记录、队列和素材库查看。下游已连接的旧版本在输出更新后仍指向原素材。</li>
+</ol>
+<p class="muted">示例：「保留 <span class="chip">@人物设定</span> 的服装，使用 <span class="chip">@街巷场景</span> 的构图。」Muse 实际收到有编号的提示词和对应附件。</p>
+</section>
+
+<section id="history">
+<h2>撤销与恢复</h2>
+<p>「撤销」回到上一步画布编辑，「恢复」重做刚撤销的操作。Mac 用 <strong class="key">⌘Z / ⇧⌘Z</strong>，Windows 用 <strong class="key">Ctrl+Z / Ctrl+Y</strong>，同时兼容 <strong class="key">Ctrl+Shift+Z</strong>。输入框有焦点时，快捷键优先作用于当前文本编辑，工具条操作画布历史。</p>
+<ul>
+<li>可撤销导入、新增与删除节点、拖动、改名、连线与断线，以及已结束的一段提示词修改。拖一次记一步，一批导入记一步，删除节点及其关联连线记为一步。</li>
+<li>恢复节点时同时恢复位置、连线和引用标记。撤销后发生新编辑，清空原来的重做分支。切换项目使用各自的编辑历史。</li>
+<li>远端提交、扣额、生成、下载属于任务操作。撤销画布编辑后，已提交任务继续由队列跟踪，产物仍可从素材库或任务详情找回。生成中删除节点并撤销时，恢复与原任务的关联。</li>
+<li>自动保存项目、提示词、连线、版本和视图位置。重新启动后恢复画布；撤销栈保留至本次应用会话结束。</li>
+</ul>
+</section>
+
+<section id="runs">
+<h2>独立对话、队列与异常恢复</h2>
+<ol>
+<li>每次明确点击「生成」创建一条任务，保存节点 ID、当次提示词、附件顺序及素材版本。该次生成使用<strong>新的独立 Muse 对话</strong>。两个节点同时运行，各用各的会话。同一节点改词再生成也开新对话。右侧会话栏手动发送的消息使用所打开的会话，通过 HTTP 提交。原会话无法读取时提示检查，生成结果不会被归到新开的对话。</li>
+<li>「独立对话」是任务级会话隔离。HTTP 使用新的 session，UI 在账号对应的任务页开新对话。可以复用已有账号和执行通道，用户留在画布上。连线只传素材，不继承上一个节点的会话内容。</li>
+<li>提交后显示「排队」「生成中」「下载中」「已完成」「失败」或「待核对」。复用现有任务调度、素材校验、账号策略及 HTTP／UI 路径。连续点击同一次提交只创建一条任务。</li>
+<li>发送结果不明确时继续核对原任务和原会话。下载失败优先在原任务上重试下载。用户明确点击「再生成一版」时才创建新任务。</li>
+<li>画布、节点和引用关系存入本地，任务和生成文件沿用现有数据库与素材库。画布通过任务事件更新状态。视频封面静态加载，只有主动播放时解码，视野外媒体按需卸载。</li>
+</ol>
+<p class="muted">首版沿用现有能力边界。原生首尾帧、视频运镜参考、跨节点自动运行和多人协作留待后续验证与设计。</p>
+</section>
+
+<section id="acceptance">
+<h2>验收场景</h2>
+<div class="table"><table><thead><tr><th>场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>混合导入</td><td>一次导入 10 张合法图片加 1 个合法 MP4，生成 11 张素材卡。11 张图片或 2 个视频触发超限提示。第二批仍可正常导入。</td></tr>
+<tr><td>引用与排序</td><td>当前节点只能 @ 到已连线素材。改名后标记显示新名称，调整顺序后提交的编号与附件顺序一致。断线后生成被拦截，撤销断线后可提交。</td></tr>
+<tr><td>节点类型</td><td>图片节点拒绝视频连线，视频节点接入 MP4 后清晰显示「编辑此视频」。1 个 MP4 加 3 张图可以提交，加到 4 张时显示首版组合限制。</td></tr>
+<tr><td>图片到视频</td><td>生成两版图片，把 A 版连接到视频节点并提交。两项任务使用不同 Muse 对话，产出分别回到对应节点。再次生成图片后，视频仍引用 A。</td></tr>
+<tr><td>撤销与恢复</td><td>拖动、断线、删除均可撤销和重做。恢复删除节点时恢复连线及标记。已经排队的任务有可追溯的队列入口。</td></tr>
+<tr><td>重启与异常</td><td>运行中退出并重新打开，节点位置及附件关系仍在，任务状态与队列一致。重复提交和待核对恢复均不产生额外任务。</td></tr>
+<tr><td>跨平台</td><td>在 Windows x64 与 macOS arm64 验证选择文件、拖拽、编辑快捷键、平移缩放和视频播放。平移缩放时底部控件不随节点移动，窄窗口中两组控件不重叠。</td></tr>
+</tbody></table></div>
+</section>
+</main>
+</body>
+</html>
