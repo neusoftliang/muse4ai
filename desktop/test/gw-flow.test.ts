@@ -5,6 +5,7 @@ import { publicJob } from "../src/shared/jobMachine";
 import { defaultFakeReply, FakeHttpChannel } from "../src/main/adapter/fakeGateway";
 import { job, makeHarness, seedAccounts, settle, textJob, type Harness } from "./helpers";
 import { Services } from "../src/main/services";
+import { canvasJobRequestId } from "../src/main/canvasJob";
 
 let h: Harness;
 afterEach(() => h?.close());
@@ -220,11 +221,22 @@ describe("Build 2.0 — chat over the direct channel (R81–R85, R93–R95)", ()
     expect(sentEdit.items[0]).toMatchObject({ type: "image" });
     expect(h.repo.assetsForJob(edit)[0]).toMatchObject({ kind: "image" });
 
+    const video = { ...textJob("camera moves closer"), kind: "video" as const, mode: "reference" as const, referenceIds: [img.id] };
+    const [canvasVideo] = h.coord.createJobs({ ...video, clientRequestId: canvasJobRequestId(video.clientRequestId) });
+    await until(() => settled(canvasVideo));
+    const canvasSend = h.gwCfg(a).sent!.at(-1)!;
+    expect(canvasSend.prompt).toBe("Generate a short video: camera moves closer");
+    expect(canvasSend.items[0]).toMatchObject({ type: "image", filename: "ref-img.jpg" });
+
+    const [studioVideo] = h.coord.createJobs(video);
+    await until(() => settled(studioVideo));
+    expect(h.gwCfg(a).sent!.at(-1)!.prompt).toBe("Animate the attached image into a short video, using it as the first frame: camera moves closer");
+
     const mp4 = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 251);
     const vidFile = path.join(h.dir, "clip.mp4");
     fs.writeFileSync(vidFile, mp4);
     const vid = h.repo.insertRef({ sha256: "vid", path: vidFile, mime: "video/mp4", width: 1, height: 1, bytes: mp4.length, kind: "video", now: 1 });
-    const [vedit] = h.coord.createJobs({ ...textJob("làm chậm lại"), kind: "video", mode: "reference", referenceIds: [vid.id] });
+    const [vedit] = h.coord.createJobs({ ...textJob("làm chậm lại"), clientRequestId: canvasJobRequestId("test-mp4"), kind: "video", mode: "reference", referenceIds: [vid.id] });
     await until(() => settled(vedit), 8_000);
     const sentV = h.gwCfg(a).sent!.at(-1)!;
     expect(sentV.prompt).toMatch(/^Edit the attached video according to this request and return the edited MP4 video/);

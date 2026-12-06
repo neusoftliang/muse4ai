@@ -1,3 +1,4 @@
+import { isCanvasJob } from "./canvasJob";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { CHAT_OUTPUT_FILE_MAX_BYTES, leafName, limitOutputs, outputExt, samePrompt, truncateUtf8 } from "../shared/chat";
@@ -150,6 +151,7 @@ export class HttpJobRunner {
           } catch (e) {
             return this.beforeSend(job.id, accountId, e, attemptId, fail);
           }
+          if (isCanvasJob(job) && baseline === 0) throw new TurnFailed("UNKNOWN", "Không tìm thấy hội thoại của nút này");
         } else sessionId = randomUUID();
         await this.o.exec.paced(accountId, abort.signal);
         throwIfAborted(abort.signal);
@@ -168,6 +170,7 @@ export class HttpJobRunner {
         const ack = stream === null ? null : await this.waitAck(ch, stream, abort.signal);
         if (ack && ack.status === 200 && ack.ack?.ok !== false && !ack.ack?.error) {
           const sid = ack.ack?.sessionId && ack.ack.sessionId !== sessionId ? ack.ack.sessionId : null;
+          if (sid && isCanvasJob(job) && job.conversationId) throw new TurnFailed("AMBIGUOUS_SUBMIT", "Muse trả về hội thoại khác — cần anh xem", true);
           job = this.o.setJob(job.id, "submitted", { acceptedAt: this.o.now(), ...(sid ? { remoteSessionId: sid } : {}) });
           this.o.exec.recordSuccess(accountId);
         } else if (ack && ack.done && (ack.ack?.error || (ack.status !== null && ack.status !== 200))) {
@@ -510,7 +513,8 @@ export class HttpJobRunner {
     if (job.kind !== "chat") return this.collectMedia(job, accountId, turn, files, signal, fail, earlier);
     // Chat: the text + every file Muse attached to this turn (R83).
     const cut = truncateUtf8(text);
-    const { kept, truncated } = limitOutputs(files.map((f) => ({ ...f, byteLen: f.byteLen })));
+    const outputs = isCanvasJob(job) ? files.filter((file) => !earlier.has(file.path)) : files;
+    const { kept, truncated } = limitOutputs(outputs.map((f) => ({ ...f, byteLen: f.byteLen })));
     const shas: string[] = [];
     let n = 0;
     if (cut.truncated) {
@@ -697,8 +701,8 @@ export function attachmentName(ref: { filename?: string | null; sha256: string; 
 }
 
 /** The exact text sent for a job (reconcile matches on it); a video reference picks the edit-video template like the UI path. */
-export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt">, referenceMedia?: "image" | "video"): string {
-  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia);
+export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt"> & { clientRequestId?: string | null }, referenceMedia?: "image" | "video"): string {
+  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, isCanvasJob(job));
 }
 
 /**

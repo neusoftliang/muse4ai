@@ -49,12 +49,23 @@ export function sniffImageMime(buf: Uint8Array): string | null {
 export function sniffMediaMime(buf: Uint8Array): string | null {
   const img = sniffImageMime(buf);
   if (img) return img;
-  if (buf.length >= 12 && ascii(buf, 4, 4) === "ftyp") {
-    const brand = ascii(buf, 8, 4);
-    if (brand.startsWith("qt")) return "video/quicktime";
-    return "video/mp4";
-  }
+  const brand = ftypBrand(buf);
+  if (brand) return brand.startsWith("qt") ? "video/quicktime" : "video/mp4";
   if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return "video/webm";
+  return null;
+}
+
+/** Some MP4s put a free/wide box before ftyp, so the brand is not at byte 4. */
+function ftypBrand(buf: Uint8Array): string | null {
+  let offset = 0;
+  const limit = Math.min(buf.length, 256 * 1024);
+  while (offset + 16 <= limit) {
+    const size = ((buf[offset] << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]) >>> 0;
+    const type = ascii(buf, offset + 4, 4);
+    if (type === "ftyp") return ascii(buf, offset + 8, 4);
+    if (size < 8 || size === 1) break;
+    offset += size;
+  }
   return null;
 }
 

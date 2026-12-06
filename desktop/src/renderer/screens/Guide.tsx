@@ -19,7 +19,8 @@ import {
   type Inline,
 } from "@content/index";
 import { agentInstructions } from "@content/agentPrompt";
-import { guideNeighbours, guideToc, resolveGuideLink, webDocUrl } from "@shared/guideHelp";
+import { CANVAS_SHOTS_ZH } from "@content/docs/canvas";
+import { guideDocuments, guideNeighbours, guideToc, resolveGuideLink, webDocUrl } from "@shared/guideHelp";
 import { getLocale, t, type Locale } from "@shared/i18n";
 import type { ApiStatus } from "@shared/types";
 import { Confirm, Dialog } from "../components/Overlay";
@@ -40,6 +41,9 @@ import { cx } from "../lib/ui";
 const SHOT_URLS: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob(["../../../../content/shots/*.webp", "!../../../../content/shots/*@1x.webp"], { eager: true, query: "?url", import: "default" }) as Record<string, string>).map(([k, v]) => [k.split("/").pop()!, v]),
 );
+const CHINESE_SHOT_URLS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("../assets/guide/*.zh-CN.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>).map(([k, v]) => [k.split("/").pop()!, v]),
+);
 /** License texts shipped with the installer (desktop/LICENSES), shown in the Open source chapter (AC-APP-OSS-01). */
 const LICENSE_TEXTS: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob("../../../LICENSES/*.txt", { eager: true, query: "?raw", import: "default" }) as Record<string, string>).map(([k, v]) => [`LICENSES/${k.split("/").pop()}`, v]),
@@ -50,9 +54,9 @@ type LinkAsk = { url: string } | null;
 export function Guide({ slug }: { slug?: string }) {
   const locale = getLocale();
   const width = useWindowWidth();
-  const toc = useMemo(() => guideToc(), []);
+  const toc = useMemo(() => guideToc(locale), [locale]);
   const first = toc[0]!.docs[0]!;
-  const article = slug ? doc(slug) : first;
+  const article = slug ? guideDocuments(locale).find((entry) => entry.slug === slug) : first;
   const [query, setQuery] = useState("");
   const [ask, setAsk] = useState<LinkAsk>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -182,7 +186,7 @@ function Toc({ toc, locale, current }: { toc: ReturnType<typeof guideToc>; local
 }
 
 function SearchResults({ query, locale, current }: { query: string; locale: Locale; current?: string }) {
-  const index = useMemo(() => buildIndex(guideSourceLocale(locale), (value) => pick(value, locale)).filter((e) => e.kind === "doc"), [locale]);
+  const index = useMemo(() => buildIndex(guideSourceLocale(locale), (value) => pick(value, locale), guideDocuments(locale)).filter((e) => e.kind === "doc"), [locale]);
   const hits = search(index, query, 20);
   const slugOf = (path: string) => path.replace(/^\/docs\//, "");
   if (hits.length === 0) {
@@ -232,7 +236,7 @@ function SearchResults({ query, locale, current }: { query: string; locale: Loca
 // ------------------------------------------------------------------------------------------------ article
 
 function Article({ d, locale, onOpenLink, onWeb }: { d: DocArticle; locale: Locale; onOpenLink: (href: string) => void; onWeb: (url: string) => void }) {
-  const { prev, next } = guideNeighbours(d.slug);
+  const { prev, next } = guideNeighbours(d.slug, locale);
   // Glossary terms link once per article (first use), like the website (AC-CNT-06).
   const seen = new Set<string>();
   const rich = (text: string) => <Rich text={text} locale={locale} seen={seen} onOpenLink={onOpenLink} />;
@@ -252,9 +256,11 @@ function Article({ d, locale, onOpenLink, onWeb }: { d: DocArticle; locale: Loca
             {t("Mở màn này")}
           </Button>
         )}
-        <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, guideSourceLocale(locale)))}>
-          {t("Xem trên web")}
-        </Button>
+        {doc(d.slug) && (
+          <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, guideSourceLocale(locale)))}>
+            {t("Xem trên web")}
+          </Button>
+        )}
       </div>
 
       {d.before.length > 0 && (
@@ -462,8 +468,10 @@ function Code({ block, locale }: { block: CodeBlock; locale: Locale }) {
 }
 
 function Shot({ id, locale }: { id: string; locale: Locale }) {
-  const s = shot(id, guideSourceLocale(locale));
-  const url = s ? SHOT_URLS[s.file] : undefined;
+  const shared = shot(id, guideSourceLocale(locale));
+  const localized = locale === "zh-CN" ? CANVAS_SHOTS_ZH[id] : undefined;
+  const s = localized ?? shared;
+  const url = localized ? CHINESE_SHOT_URLS[`${id}.zh-CN.webp`] : shared && SHOT_URLS[shared.file];
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
   if (!s) return null;

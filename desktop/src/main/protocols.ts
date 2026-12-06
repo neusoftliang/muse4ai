@@ -48,15 +48,27 @@ function fileResponse(file: string, req: Request, extraHeaders: Record<string, s
   }
   const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
   const range = req.headers.get("range");
-  const base = { "Content-Type": type, "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", ...extraHeaders };
+  const base = {
+    "Content-Type": type,
+    "Accept-Ranges": "bytes",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type",
+    "Cache-Control": "no-cache",
+    ...extraHeaders,
+  };
   if (range) {
     const m = /bytes=(\d*)-(\d*)/.exec(range);
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), stat.size - 1) : stat.size - 1;
       if (start <= end && start < stat.size) {
-        const body = Readable.toWeb(fs.createReadStream(file, { start, end })) as unknown as ReadableStream;
-        return new Response(body, { status: 206, headers: { ...base, "Content-Length": String(end - start + 1), "Content-Range": `bytes ${start}-${end}/${stat.size}` } });
+        // Video elements only request byte ranges. A Node stream body here never reaches Chromium, so MP4
+        // probing and playback fail while images (which request the whole file) still work.
+        const length = end - start + 1;
+        const bytes = Buffer.alloc(length);
+        const fd = fs.openSync(file, "r");
+        try { fs.readSync(fd, bytes, 0, length, start); } finally { fs.closeSync(fd); }
+        return new Response(new Uint8Array(bytes), { status: 206, headers: { ...base, "Content-Length": String(length), "Content-Range": `bytes ${start}-${end}/${stat.size}` } });
       }
     }
   }

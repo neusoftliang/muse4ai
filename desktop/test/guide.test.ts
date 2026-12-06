@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { APP_ROUTES, CREDITS, DOCS, SITE_URL, SUGGESTED_PATHS, buildIndex, doc, search } from "@content/index";
 import { agentInstructions } from "@content/agentPrompt";
 import { GUIDE_RESOURCE, SKILL_SOURCES, skillBody } from "@content/skill";
-import { SCREEN_HELP, guideOrder, guideToc, helpSlugFor, resolveGuideLink, webDocUrl } from "../src/shared/guideHelp";
+import { SCREEN_HELP, guideDocuments, guideOrder, guideToc, helpSlugFor, resolveGuideLink, webDocUrl } from "../src/shared/guideHelp";
 import { SERVER_INSTRUCTIONS } from "../src/shared/api/mcpProtocol";
 import { installSkill, safeRelative, skillTarget, SkillInstallError } from "../src/main/skillInstall";
 import { quotaPanelText } from "../src/shared/quota";
@@ -32,7 +32,7 @@ describe("Guide content (R3-APP.3–5)", () => {
 
   it("AC-APP-GUIDE-04: every article's 'Open this screen' route exists in the app router", async () => {
     const { match } = await import("../src/renderer/lib/router");
-    const expected: Record<string, string> = { "/studio": "studio", "/queue": "queue", "/batch": "batches", "/batch/new": "batchNew", "/library": "library", "/accounts": "accounts", "/guide": "guide" };
+    const expected: Record<string, string> = { "/studio": "studio", "/canvas": "canvas", "/queue": "queue", "/batch": "batches", "/batch/new": "batchNew", "/library": "library", "/accounts": "accounts", "/guide": "guide" };
     for (const r of APP_ROUTES) {
       const m = match(r);
       if (r.startsWith("/settings/")) expect(m, r).toEqual({ name: "settings", tab: r.split("/")[2] });
@@ -52,8 +52,12 @@ describe("Guide content (R3-APP.3–5)", () => {
   });
 
   it("Simplified Chinese guide articles can be found by their translated content", () => {
-    const index = buildIndex("en", (value) => pickGuide(value, "zh-CN"));
+    const index = buildIndex("en", (value) => pickGuide(value, "zh-CN"), guideDocuments("zh-CN"));
     expect(search(index, "队列").map((entry) => entry.path)).toContain("/docs/queue");
+    expect(search(index, "画布").map((entry) => entry.path)).toContain("/docs/canvas");
+    expect(guideOrder("zh-CN").find((entry) => entry.slug === "canvas")?.appRoute).toBe("/canvas");
+    expect(guideOrder("en").some((entry) => entry.slug === "canvas")).toBe(false);
+    expect(guideOrder("vi").some((entry) => entry.slug === "canvas")).toBe(false);
     expect(pickGuide(doc("install")!.title, "zh-CN")).toBe("安装 Muse4AI");
   });
 

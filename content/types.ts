@@ -20,6 +20,7 @@ export type MediaId = string;
 /** Desktop app screens a guide article can open ("Open this screen"). */
 export type AppRoute =
   | "/studio"
+  | "/canvas"
   | "/queue"
   | "/batch"
   | "/batch/new"
@@ -38,6 +39,7 @@ export type AppRoute =
 
 export const APP_ROUTES: readonly AppRoute[] = [
   "/studio",
+  "/canvas",
   "/queue",
   "/batch",
   "/batch/new",

@@ -11,6 +11,7 @@ export interface SubmitSpec {
   prompt: string;
   referencePaths: string[];
   referenceMedia?: "image" | "video";
+  canvas?: boolean;
 }
 
 export interface MediaRef {

@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, CheckCircle2, Clock3, HardDrive, Home, Images, Info, Layers, Plug, RefreshCw, Settings as SettingsIcon, Users, X, Wrench } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, Clock3, HardDrive, Home, Images, Info, Layers, Plug, Presentation, RefreshCw, Settings as SettingsIcon, Users, X, Wrench } from "lucide-react";
 import { useState } from "react";
 import { formatBytes, formatNumber } from "@shared/format";
 import logo from "../assets/logo.png";
@@ -14,7 +14,16 @@ import { Button, IconButton } from "./ui";
 import { useUpdateDot } from "../screens/SettingsUpdate";
 import { t, tc } from "@shared/i18n";
 
-const NAV_ICONS = [Home, Clock3, Layers, Images, Users, SettingsIcon, BookOpen];
+const NAV_ICONS = {
+  "/studio": Home,
+  "/canvas": Presentation,
+  "/queue": Clock3,
+  "/batch": Layers,
+  "/library": Images,
+  "/accounts": Users,
+  "/settings/general": SettingsIcon,
+  "/guide": BookOpen,
+} satisfies Record<(typeof NAV)[number]["route"], typeof Home>;
 
 export function TitleBar() {
   return <div className="drag pointer-events-auto fixed inset-x-0 top-0 z-30 h-11" aria-hidden />;
@@ -38,8 +47,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         {!collapsed && <span className="text-md font-semibold tracking-tight text-ink">Muse4AI</span>}
       </div>
       <ul className={cx("mt-3 flex flex-col gap-1", collapsed ? "items-center px-2" : "px-3")}>
-        {NAV.map((n, i) => {
-          const Icon = NAV_ICONS[i];
+        {NAV.map((n) => {
+          const Icon = NAV_ICONS[n.route];
           const on = active(n.route);
           const badge = n.route === "/queue" && counts && counts.unfinished > 0 ? counts.unfinished : 0;
           const dot = n.route === "/queue" && counts && (counts.review > 0 || counts.failedUnseen > 0);

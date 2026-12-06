@@ -21,6 +21,7 @@ import { Onboarding } from "./screens/Onboarding";
 import { Queue } from "./screens/Queue";
 import { Settings } from "./screens/Settings";
 import { Studio } from "./screens/Studio";
+import { Canvas } from "./screens/Canvas";
 import { Guide } from "./screens/Guide";
 import { BridgeBanner } from "./screens/Execution";
 import { t } from "@shared/i18n";
@@ -119,9 +120,10 @@ export function App() {
   const [quitting, setQuitting] = useState(false);
 
   useHotkey((e) => {
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) {
       e.preventDefault();
-      navigate(NAV[Number(e.key) - 1].route);
+      const item = NAV.find((entry) => entry.key === e.key);
+      if (item) navigate(item.route);
     } else if (e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       navigate("/studio");
@@ -159,6 +161,9 @@ export function App() {
   switch (r.name) {
     case "onboarding":
       view = <Onboarding />;
+      break;
+    case "canvas":
+      view = <Canvas />;
       break;
     case "queue":
       view = <Queue />;

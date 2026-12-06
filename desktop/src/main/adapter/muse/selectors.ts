@@ -93,11 +93,11 @@ export function classifyMuseReply(text: string): MuseReplyClass {
 }
 
 /** Muse picks the mode from the message itself (no mode buttons). */
-export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video"): string {
+export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", canvas = false): string {
   if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}`;
   if (kind === "image" && mode === "text") return `Generate an image: ${prompt}`;
   if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}`;
-  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}`;
+  if (kind === "video" && (mode === "text" || canvas)) return `Generate a short video: ${prompt}`;
   return `Animate the attached image into a short video, using it as the first frame: ${prompt}`;
 }
 

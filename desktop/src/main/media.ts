@@ -249,6 +249,12 @@ export class MediaStore {
       if (created) fs.rmSync(file, { force: true });
       throw new InvalidMediaError(v.reason);
     }
+    if (probe.thumbnail?.length) {
+      try {
+        fs.mkdirSync(this.opts.thumbsDir, { recursive: true });
+        fs.writeFileSync(this.thumbPath(sha256), probe.thumbnail);
+      } catch { /* A reference is still usable if its optional thumbnail cannot be cached. */ }
+    }
     return { sha256, path: file, ...meta };
   }
 }

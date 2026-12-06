@@ -12,12 +12,21 @@ const PROBE_FN = `async (url, mime) => {
     await Promise.race([img.decode(), timeout(20000)]);
     return { width: img.naturalWidth, height: img.naturalHeight, durationMs: null, thumb: toThumb(img, img.naturalWidth, img.naturalHeight) };
   }
-  const v = document.createElement("video"); v.crossOrigin = "anonymous"; v.muted = true; v.preload = "auto"; v.src = url;
-  await Promise.race([new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error("video lỗi giải mã")); }), timeout(20000)]);
-  const d = isFinite(v.duration) ? v.duration : 0;
-  v.currentTime = Math.min(0.1, d / 2);
-  await Promise.race([new Promise((res) => { v.onseeked = res; }), timeout(10000)]);
-  return { width: v.videoWidth, height: v.videoHeight, durationMs: Math.round(d * 1000), thumb: toThumb(v, v.videoWidth, v.videoHeight) };
+  const v = document.createElement("video"); v.crossOrigin = "anonymous"; v.muted = true; v.preload = "auto"; v.playsInline = true; document.body.appendChild(v);
+  try {
+    v.src = url;
+    await Promise.race([new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error("video lỗi giải mã")); }), timeout(20000)]);
+    const d = isFinite(v.duration) ? v.duration : 0;
+    let thumb = "";
+    try {
+      if (v.videoWidth > 0 && d > 0) {
+        v.currentTime = Math.min(0.1, d / 2);
+        await Promise.race([new Promise((res) => { v.onseeked = res; }), timeout(4000)]);
+        thumb = toThumb(v, v.videoWidth, v.videoHeight);
+      }
+    } catch { /* A missing thumbnail still leaves the video usable. */ }
+    return { width: v.videoWidth, height: v.videoHeight, durationMs: Math.round(d * 1000), thumb };
+  } finally { v.remove(); }
 }`;
 
 export class ProbeWindow {

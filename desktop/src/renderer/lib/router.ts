@@ -6,6 +6,7 @@ import { call } from "./api";
 export type RouteMatch =
   | { name: "onboarding" }
   | { name: "studio" }
+  | { name: "canvas" }
   | { name: "queue"; jobId?: string; chainId?: string }
   | { name: "batches" }
   | { name: "batchNew" }
@@ -17,12 +18,13 @@ export type RouteMatch =
 
 export const NAV = [
   { route: "/studio", label: "Studio", key: "1" },
+  { route: "/canvas", label: "Bảng sáng tạo", key: "8" },
   { route: "/queue", label: "Hàng chờ", key: "2" },
   { route: "/batch", label: "Hàng loạt", key: "3" },
   { route: "/library", label: "Thư viện", key: "4" },
   { route: "/accounts", label: "Tài khoản", key: "5" },
   { route: "/settings/general", label: "Cài đặt", key: "6" },
-  // Build 3.0 R3-APP.1: the Guide is the 7th item, below Settings, so Ctrl+1…6 keep their places.
+  // Navigation order and shortcuts are independent.
   { route: "/guide", label: "Hướng dẫn", key: "7" },
 ] as const;
 
@@ -32,6 +34,8 @@ export function match(route: string): RouteMatch {
   switch (a) {
     case "onboarding":
       return { name: "onboarding" };
+    case "canvas":
+      return { name: "canvas" };
     case "queue":
       // /queue/chain/:id opens S03-chain (also the route of a chain notification).
       if (b === "chain") return c ? { name: "queue", chainId: c } : { name: "queue" };

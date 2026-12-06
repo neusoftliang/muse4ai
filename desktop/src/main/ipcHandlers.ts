@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { COMMANDS, SETTINGS_VALIDATORS, type CommandName, type CommandResult } from "../shared/ipc";
+import { canvasJobRequestId } from "./canvasJob";
 import { redact } from "../shared/redact";
 import { SYSTEM_PROXY_ID, suggestProxy } from "../shared/proxyShare";
 import { publicJob } from "../shared/jobMachine";
@@ -175,8 +176,15 @@ export class IpcDispatcher {
         return this.sh.closeWindow();
 
       // ---------- jobs
+      case "canvas.createJob":
       case "job.create": {
-        const ids = await c.createJobs(i as never);
+        const canvas = name === "canvas.createJob";
+        const clientRequestId = String(a.clientRequestId);
+        // Old Canvas requests used the plain UUID. If already accepted, keep reconciling that same job.
+        const existing = canvas ? c.repo.jobsByClientRequest(clientRequestId).filter((job) => !job.apiKeyId) : [];
+        const ids = existing.length ? existing.map((job) => job.id) : await c.createJobs(canvas
+          ? { ...i, clientRequestId: canvasJobRequestId(clientRequestId), repeat: 1, accountPref: "auto" } as never
+          : i as never);
         // §5: the new card must show ≤ 100 ms after Send, so skip the 100 ms event coalescing for this one.
         this.sh.flushEvents?.();
         return ids;
@@ -193,6 +201,32 @@ export class IpcDispatcher {
         return c.changeAccount(a.jobId, String(a.accountPref));
       case "job.resolveReview":
         return c.resolveReview(a.jobId, a.resolution as "import" | "resend" | "dismiss");
+      case "canvas.jobByRequest": {
+        const id = String(a.clientRequestId);
+        const job = c.repo.jobsByClientRequest(canvasJobRequestId(id)).find((item) => !item.apiKeyId)
+          ?? c.repo.jobsByClientRequest(id).find((item) => !item.apiKeyId);
+        return job ? c.jobDetail(job.id) : null;
+      }
+      case "canvas.run": {
+        const id = String(a.clientRequestId);
+        const job = a.jobId ? c.repo.getJob(a.jobId) : c.repo.jobsByClientRequest(canvasJobRequestId(id)).find((item) => !item.apiKeyId)
+          ?? c.repo.jobsByClientRequest(id).find((item) => !item.apiKeyId);
+        if (!job || (job.clientRequestId !== id && job.clientRequestId !== canvasJobRequestId(id))) return null;
+        return c.canvasRunView(job);
+      }
+      case "canvas.sendMessage": {
+        const result = c.sendCanvasMessage(a.jobId, canvasJobRequestId(String(a.clientRequestId)), String(a.prompt), a.output as "chat" | "image" | "video");
+        this.sh.flushEvents?.();
+        return c.jobDetail(result);
+      }
+      case "canvas.availableReferences": {
+        const ids = a.referenceIds as string[];
+        return (await Promise.all(ids.map(async (id) => {
+          const reference = c.repo.getRef(id);
+          if (!reference) return null;
+          return fs.promises.access(reference.path).then(() => id, () => null);
+        }))).filter((id) => id !== null);
+      }
       case "job.get":
         return c.jobDetail(a.jobId);
       case "job.query": {

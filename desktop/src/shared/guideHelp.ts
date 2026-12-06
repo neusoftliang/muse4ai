@@ -1,4 +1,6 @@
 import { CHAPTERS, DOCS, SITE_URL, doc, localizedPath, type DocArticle, type Locale } from "@content/index";
+import { DOC_CANVAS_ZH } from "@content/docs/canvas";
+import type { Locale as AppLocale } from "./i18n";
 
 // Build 3.0 R3-APP — pure rules of the in-app Guide (unit-tested in Node): which article each screen's "?" opens, where
 // content links go (inside the Guide, or the website after a confirmation) and the article order.
@@ -27,20 +29,25 @@ export function helpSlugFor(path: string): string {
 }
 
 /** Chapters in order, each with its articles in order (the Guide's table of contents). */
-export function guideToc(): { id: string; order: number; title: DocArticle["title"]; docs: DocArticle[] }[] {
+export function guideDocuments(locale: AppLocale): readonly DocArticle[] {
+  return locale === "zh-CN" ? [...DOCS, DOC_CANVAS_ZH] : DOCS;
+}
+
+export function guideToc(locale: AppLocale = "en"): { id: string; order: number; title: DocArticle["title"]; docs: DocArticle[] }[] {
+  const docs = guideDocuments(locale);
   return [...CHAPTERS]
     .sort((a, b) => a.order - b.order)
-    .map((c) => ({ id: c.id, order: c.order, title: c.title, docs: DOCS.filter((d) => d.chapter === c.id).sort((a, b) => a.order - b.order) }))
+    .map((c) => ({ id: c.id, order: c.order, title: c.title, docs: docs.filter((d) => d.chapter === c.id).sort((a, b) => a.order - b.order) }))
     .filter((c) => c.docs.length > 0);
 }
 
 /** Every article in reading order (chapter order, then article order). */
-export function guideOrder(): DocArticle[] {
-  return guideToc().flatMap((c) => c.docs);
+export function guideOrder(locale: AppLocale = "en"): DocArticle[] {
+  return guideToc(locale).flatMap((c) => c.docs);
 }
 
-export function guideNeighbours(slug: string): { prev: DocArticle | null; next: DocArticle | null } {
-  const all = guideOrder();
+export function guideNeighbours(slug: string, locale: AppLocale = "en"): { prev: DocArticle | null; next: DocArticle | null } {
+  const all = guideOrder(locale);
   const i = all.findIndex((d) => d.slug === slug);
   return { prev: i > 0 ? all[i - 1]! : null, next: i >= 0 && i < all.length - 1 ? all[i + 1]! : null };
 }

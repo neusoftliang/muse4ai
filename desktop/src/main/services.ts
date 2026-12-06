@@ -228,13 +228,14 @@ export class Services {
     return { missing, restored, thumbs };
   }
 
-  async thumbFor(assetId: string): Promise<string | null> {
-    const a = this.d.repo.getAsset(assetId);
-    if (!a) return null;
-    const t = this.d.media.thumbPath(a.sha256);
-    if (fs.existsSync(t)) return t;
-    if (!fs.existsSync(a.path)) return null;
-    return this.d.media.regenerateThumb(a.path, a.mime, a.sha256).catch(() => null);
+  async thumbFor(id: string): Promise<string | null> {
+    const asset = this.d.repo.getAsset(id);
+    const media = asset ?? this.d.repo.getRef(id);
+    if (!media || (!asset && !media.mime.startsWith("image/") && media.mime !== "video/mp4")) return null;
+    const thumb = this.d.media.thumbPath(media.sha256);
+    if (fs.existsSync(thumb)) return thumb;
+    if (!fs.existsSync(media.path)) return null;
+    return this.d.media.regenerateThumb(media.path, media.mime, media.sha256).catch(() => null);
   }
 
   assetFile(assetId: string): string | null {

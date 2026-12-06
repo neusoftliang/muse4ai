@@ -1,7 +1,7 @@
 import { AGENTS } from "./agents";
 import { DOCS } from "./docs";
 import { fold, pick } from "./i18n";
-import type { L, Locale } from "./types";
+import type { DocArticle, L, Locale } from "./types";
 import { USE_CASES } from "./usecases";
 
 export interface SearchEntry {
@@ -17,9 +17,9 @@ export interface SearchEntry {
 }
 
 /** Search index for one language, built from content only (R3-WEB.11, R3-APP.5). */
-export function buildIndex(locale: Locale, read: (value: L) => string = (value) => pick(value, locale)): SearchEntry[] {
+export function buildIndex(locale: Locale, read: (value: L) => string = (value) => pick(value, locale), docs: readonly DocArticle[] = DOCS): SearchEntry[] {
   const out: SearchEntry[] = [];
-  for (const d of DOCS) {
+  for (const d of docs) {
     const title = read(d.title);
     const summary = read(d.summary);
     const body = d.steps.map((s) => `${read(s.title)} ${read(s.body)}`).join(" ");

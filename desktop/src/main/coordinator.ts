@@ -1,4 +1,6 @@
 import { museExtendEligibility, museExtendPathReason, museWaitReason, validateMuseExtend, nextMuseChainStep, MUSE_EXTEND_MAX_STEPS, MUSE_EXTEND_TIMEOUT_MS } from "../shared/museExtend";
+import { isCanvasJob } from "./canvasJob";
+import { buildMessage, THREAD_PATH_RE } from "./adapter/muse/selectors";
 import { createHash, randomBytes } from "node:crypto";
 import { onGenericFailure, onQuotaLimit, isExpiredTimedState, acceptsWork, ACCOUNT_LABEL } from "../shared/accountMachine";
 import { enabledCapabilities, VERIFIED_CAPABILITIES, VIBES_CAPABILITIES } from "../shared/capabilities";
@@ -541,6 +543,7 @@ export class Coordinator {
     if (to === "failed") extra.seen = false;
     if (TERMINAL.has(to) && !patch.completedAt) extra.completedAt = this.now();
     const updated = this.repo.updateJob(cur.id, { ...patch, ...extra, state: to }, this.now());
+    if (updated.kind === "chat" && isCanvasJob(updated) && TERMINAL.has(to)) this.repo.releaseConversationTurn(updated.id);
     this.emitJob(updated);
     if (cur.state !== to) {
       this.emitCounts();
@@ -902,6 +905,7 @@ export class Coordinator {
       kind: job.kind,
       mode: job.mode,
       prompt: job.prompt,
+      canvas: isCanvasJob(job),
       referencePaths: job.referenceIds.map((id) => this.repo.getRef(id)?.path).filter((p): p is string => !!p),
       referenceMedia: job.referenceIds.some((id) => this.repo.getRef(id)?.mime === "video/mp4") ? "video" as const : "image" as const,
     };
@@ -1925,6 +1929,52 @@ export class Coordinator {
     const out = this.setJob(j, "downloading", { errorClass: null, errorMessage: null });
     this.requestSchedule();
     return out;
+  }
+
+  private canvasConversation(job: JobRow): { accountId: string; address: string } | null {
+    if (!job.accountId || job.apiKeyId || job.site !== "muse" || job.kind === "chat" || job.operation !== "generate" || job.state !== "completed") return null;
+    const stored = job.conversationId ? this.repo.museConversationById(job.conversationId) : null;
+    if (stored?.accountId === job.accountId && stored.conversation.startsWith(GW_CONV_PREFIX)) {
+      return { accountId: job.accountId, address: stored.conversation };
+    }
+    // R91: the direct channel can read the UI thread ID. The runner proves existing history before sending.
+    const thread = THREAD_PATH_RE.exec(job.remoteRef ?? "");
+    if (thread) return { accountId: job.accountId, address: GW_CONV_PREFIX + thread[1] };
+    return null;
+  }
+
+  canvasRunView(job: JobRow) {
+    const detail = this.jobDetail(job.id);
+    const source = this.canvasConversation(job);
+    const handle = source ? this.repo.museConversation(source.accountId, source.address)?.id ?? null : null;
+    const account = source ? this.repo.getAccount(source.accountId) : null;
+    const turns = handle ? this.repo.jobsForConversation(handle)
+      .filter((turn) => turn.id !== job.id && turn.kind === "chat" && isCanvasJob(turn))
+      .map((turn) => ({ job: publicJob(turn), assets: this.repo.assetsForJob(turn.id) })) : [];
+    return {
+      ...detail,
+      conversationId: handle,
+      turns,
+      canMessage: !!account && account.execMode !== "ui" && this.extendHttpOn(),
+      hasConversation: !!source,
+      accountAlias: account?.alias ?? null,
+    };
+  }
+
+  sendCanvasMessage(jobId: string, requestId: string, prompt: string, output: "chat" | "image" | "video"): string {
+    const existing = this.repo.jobsByClientRequest(requestId);
+    if (existing.length) return existing[0].id;
+    const source = this.canvasConversation(this.mustJob(jobId));
+    if (!source || !this.repo.getAccount(source.accountId)) throw new CommandError("Không tìm thấy hội thoại của nút này", "not_found");
+    const value = validateChatPrompt(prompt);
+    if (!value.ok) throw new CommandError(value.error, "validation");
+    return this.createChatJob({
+      clientRequestId: requestId,
+      accountPref: source.accountId,
+      conversationId: this.repo.ensureChatConversation(source.accountId, source.address, null),
+      prompt: output === "chat" ? value.value : buildMessage(output, "text", value.value),
+      referenceIds: [],
+    });
   }
 
   /** Build 2.0 R85 — one Hỏi đáp conversation by its app handle: turns in order, owner account, whether a turn is open. */

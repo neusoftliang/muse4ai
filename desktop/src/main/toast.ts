@@ -6,7 +6,7 @@
 // Fixed (not per-run) so the CLSID baked into the Start Menu shortcut stays valid across restarts and updates.
 export const TOAST_ACTIVATOR_CLSID = "{8C1F2D64-3B7A-4E59-9A0D-6E2B5C71F4A3}";
 
-const ROUTE_ROOTS = new Set(["studio", "queue", "batch", "library", "accounts", "settings", "onboarding"]);
+const ROUTE_ROOTS = new Set(["studio", "canvas", "queue", "batch", "library", "accounts", "settings", "onboarding"]);
 const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
 const LAUNCH_PREFIX = "muse-route=";
 /** The only query a notification may carry: which site's window to open (Vibes checkpoint → `?site=vibes`). */

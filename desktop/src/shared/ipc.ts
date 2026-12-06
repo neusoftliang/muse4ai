@@ -22,6 +22,17 @@ const rowSchema = z.object({
 const batchSettings = z.object({ kind, mode, accountPref, repeat: z.number().int().min(1).max(4) });
 const jobState = z.enum(["queued", "held", "preparing", "submitting", "submitted", "generating", "downloading", "download_retry", "retry_wait", "needs_review", "completed", "failed", "cancelled"]);
 
+const jobCreate = z.object({
+  kind,
+  mode,
+  prompt: z.string().max(20000),
+  referenceIds: z.array(id).max(REF_MAX_PER_JOB),
+  accountPref,
+  repeat: z.number().int().min(1).max(4),
+  clientRequestId: z.string().min(8).max(100),
+  site: site.optional(),
+});
+
 export const COMMANDS = {
   "app.snapshot": z.object({}),
   "app.ping": z.object({}),
@@ -37,16 +48,8 @@ export const COMMANDS = {
   "win.maximize": z.object({}),
   "win.close": z.object({}),
 
-  "job.create": z.object({
-    kind,
-    mode,
-    prompt: z.string().max(20000),
-    referenceIds: z.array(id).max(REF_MAX_PER_JOB),
-    accountPref,
-    repeat: z.number().int().min(1).max(4),
-    clientRequestId: z.string().min(8).max(100),
-    site: site.optional(),
-  }),
+  "job.create": jobCreate,
+  "canvas.createJob": jobCreate.omit({ repeat: true, accountPref: true, site: true }).extend({ clientRequestId: z.string().uuid() }),
   "job.cancel": z.object({ jobId: id }),
   "job.retry": z.object({ jobId: id }),
   "job.retryNow": z.object({ jobId: id }),
@@ -54,6 +57,15 @@ export const COMMANDS = {
   "job.changeAccount": z.object({ jobId: id, accountPref }),
   "job.resolveReview": z.object({ jobId: id, resolution: z.enum(["import", "resend", "dismiss"]) }),
   "job.get": z.object({ jobId: id }),
+  "canvas.jobByRequest": z.object({ clientRequestId: z.string().uuid() }),
+  "canvas.run": z.object({ clientRequestId: z.string().uuid(), jobId: id.optional() }),
+  "canvas.sendMessage": z.object({
+    jobId: id,
+    clientRequestId: z.string().uuid(),
+    prompt: z.string().max(32_000),
+    output: z.enum(["chat", "image", "video"]),
+  }),
+  "canvas.availableReferences": z.object({ referenceIds: z.array(id).max(11) }),
   "job.query": z.object({
     states: z.array(jobState).optional(),
     chainId: z.string().max(100).optional(),
