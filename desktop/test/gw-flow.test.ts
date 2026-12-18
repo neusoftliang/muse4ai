@@ -99,6 +99,21 @@ describe("Build 2.0 — chat over the direct channel (R81–R85, R93–R95)", ()
     expect(h.repo.attemptsForJob(id).filter((x) => x.phase === "generate")).toHaveLength(1);
   });
 
+  it("H53-04: a media reply above 1 MiB keeps the full original as Markdown and a bounded preview for review", async () => {
+    const long = "ệ".repeat(400_000);
+    h = makeHarness({ gw: () => ({ reply: () => ({ text: long }) }) });
+    const [a] = await seedAccounts(h, ["Mây"]);
+    const [id] = h.coord.createJobs(textJob("Tạo video", { kind: "video" }));
+    await until(() => settled(id));
+    const j = job(h, id);
+    expect(j.state).toBe("needs_review");
+    expect(j.resultTextTruncated).toBe(true);
+    expect(Buffer.byteLength(j.resultText!, "utf8")).toBeLessThanOrEqual(1024 * 1024);
+    const md = h.repo.assetsForJob(id).find((x) => x.filename?.endsWith(".md"))!;
+    expect(fs.readFileSync(md.path, "utf8")).toBe(long);
+    expect(h.gwCfg(a).sent).toHaveLength(1);
+  });
+
   it("R94: a files-only turn is not done while the conversation list says running; a list read failing only delays it", async () => {
     const bat = new TextEncoder().encode("echo slow\r\n");
     h = makeHarness({ gw: () => ({ completeMs: 300, script: [{ phase: "sessions", error: "stream_lost" }], reply: () => ({ filesOnly: true, files: [{ name: "run.bat", mime: "application/octet-stream", bytes: bat }] }) }) });
@@ -167,7 +182,7 @@ describe("Build 2.0 — chat over the direct channel (R81–R85, R93–R95)", ()
     expect(h.repo.assetsForJob(img)).toHaveLength(1);
   });
 
-  it("live 01/11: an image that shows up in history a moment after the turn looks done is still collected; one that never shows fails after the grace", async () => {
+  it("live 01/11 + H53-04: a late image is collected; a missing file with an answer is retained for review after the grace", async () => {
     h = makeHarness({ gw: () => ({ reply: (p) => ({ ...defaultFakeReply(p), filesLateMs: p.includes("never") ? 60_000 : 60 }) }) });
     await seedAccounts(h, ["Mây"]);
     const [late] = h.coord.createJobs(textJob("ảnh đến muộn"));
@@ -176,7 +191,9 @@ describe("Build 2.0 — chat over the direct channel (R81–R85, R93–R95)", ()
     expect(h.repo.assetsForJob(late)).toHaveLength(1);
     const [never] = h.coord.createJobs(textJob("ảnh never"));
     await until(() => settled(never), 8_000);
-    expect(job(h, never).state).toBe("failed");
+    expect(job(h, never).state).toBe("needs_review");
+    expect(job(h, never).resultText).toBe("Here is your image");
+    expect(job(h, never).conversationId).toMatch(/^mc_/);
     expect(job(h, never).errorMessage).toMatch(/không trả về tệp/);
     expect(h.gwCfg(h.repo.listAccounts()[0].id).sent!.filter((x) => x.prompt.includes("never"))).toHaveLength(1);
   });

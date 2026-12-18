@@ -109,12 +109,23 @@ export const VIDEO_EXT_RE = /\.(?:mp4|webm|mov)(?:$|[?#])/i;
 export const TIMEOUTS = {
   pageLoad: 45_000,
   ready: 45_000,
+  /** After pressing “Log in” on the remembered account: how long the chat may take to come back. */
+  resumeLogin: 45_000,
+  /** How long the signed-out page gets to show the remembered account. */
+  resumeOffer: 20_000,
   upload: 15_000,
   videoUpload: 120_000,
   sendButton: 6_000,
   accept: 25_000,
   sessionFetch: 12_000,
   wakeFetch: 10_000,
+  /**
+   * Longest wait for a woken machine on the page path, the wake re-sent every `wakeRepeat` like the direct channel
+   * does. 20 s with a single wake request failed jobs on machines that were only slow to start, and three such
+   * failures paused the account (public issues #13, #17).
+   */
+  wakePoll: 60_000,
+  wakeRepeat: 10_000,
   evalDefault: 20_000,
   download: 180_000,
   downloadTries: 4,
@@ -307,4 +318,33 @@ export const UPLOAD_CONFIRMED_FN = `(sel, re) => {
     if (e && e.querySelector("img, video")) return true;
   }
   return false;
+}`;
+
+/**
+ * Signed-out page with one remembered account (seen 17/12/2026: avatar, name, e-mail, a wide “Log in” button, “Use
+ * another account” underneath, plus a second “Log in” in the page header). The button pressed is the only “Log in”
+ * that shares a card with the only e-mail shown; the header button, “Use another account” and any form are never
+ * touched. With `click` false nothing is pressed.
+ */
+export const RESUME_LOGIN_FN = `(sel, click, origin) => {
+  if (location.origin !== origin) return { ready: false, form: true, offer: false };
+  const visible = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const form = Array.from(document.querySelectorAll(sel.loginInput + ', input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"], input[inputmode="numeric"], input[name*="code" i]')).some(visible);
+  if (form) return { ready: false, form: true, offer: false };
+  if (Array.from(document.querySelectorAll(sel.textarea)).some(visible)) return { ready: true, form: false, offer: false };
+  const EMAIL = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+  const isLogin = (b) => visible(b) && !b.disabled && !b.closest('header, nav') && /^(log in|登录|登入|ログイン)$/i.test(String(b.innerText || "").trim());
+  const emails = Array.from(document.querySelectorAll("span, div, p")).filter((e) => e.children.length === 0 && visible(e) && !e.closest('header, nav, footer, form') && EMAIL.test(String(e.textContent || "").trim()));
+  const found = new Set();
+  for (const e of emails) {
+    for (let p = e.parentElement, i = 0; p && i < 6; i++, p = p.parentElement) {
+      if (/^(BODY|HTML|MAIN|FORM|FOOTER|HEADER|NAV)$/.test(p.tagName) || p.querySelector('header, nav, footer, form')) break;
+      const bs = Array.from(p.querySelectorAll("button, [role=button]")).filter(isLogin);
+      if (bs.length === 1) { found.add(bs[0]); break; }
+      if (bs.length > 1) break;
+    }
+  }
+  const offer = !form && emails.length === 1 && found.size === 1;
+  if (offer && click) Array.from(found)[0].click();
+  return { ready: false, form, offer };
 }`;

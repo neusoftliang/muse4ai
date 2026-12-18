@@ -5,6 +5,8 @@ import { API_MCP_REF_MAX_BYTES, MCP_DEFAULT_LEGACY, MCP_LATEST_LEGACY, type ApiB
 import type { ApiChain, ApiJob } from "../../shared/api/jobView";
 import {
   ALL_VERSIONS,
+  MCP_CACHE_PER_CALLER,
+  MCP_CACHE_SHARED,
   decodeHeaderValue,
   isLegacyVersion,
   isModernVersion,
@@ -18,6 +20,7 @@ import {
   rpcResult,
   SERVER_INSTRUCTIONS,
   supportsStructured,
+  toolScope,
   toolsFor,
   TOOLS,
   type RpcRequest,
@@ -42,9 +45,16 @@ function readResource(params: Record<string, unknown> | undefined): { result: Re
   return { result: { contents: [{ uri: GUIDE_RESOURCE.uri, mimeType: GUIDE_RESOURCE.mimeType, text: skillBody() }] } };
 }
 import { sniffImageMime } from "../../shared/validate";
-import { mcpCancelSchema, mcpChatSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
+import { mcpCancelSchema, mcpChatSchema, mcpDeleteOutputSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
 import { MCP_INLINE_FILES_MAX, MCP_INLINE_TOTAL_MAX } from "../../shared/chat";
+import { scopeAllows, scopeRefusal } from "../../shared/api/scope";
+import { STAFF_TOOLS, type StaffToolName } from "../../shared/api/staffTools";
+import { runStaffTool, type StaffToolOut } from "./mcpStaff";
 import type { ApiService, KeyCtx } from "./service";
+import type { StaffApi } from "./staff";
+
+/** Staff tools by name; `heavy` ones start work on Muse or change an employee and are charged like a job. */
+const STAFF_TOOL = new Map(STAFF_TOOLS.map((t) => [t.name as string, t]));
 
 // MCP Streamable HTTP endpoint (spec §4.8): JSON responses only (no SSE), stateless, two protocol eras.
 
@@ -86,6 +96,8 @@ export class McpHandler {
   constructor(
     private d: {
       service: ApiService;
+      /** Build 4.0 §2.6 — employees and their tasks; absent = those tools do not exist. */
+      staff?: StaffApi | null;
       version: string;
       /** Throws ApiError(429) when the key's bucket is empty. */
       take: (ctx: KeyCtx, bucket: ApiBucket) => void;
@@ -191,18 +203,17 @@ export class McpHandler {
           capabilities: { tools: {}, resources: {} },
           _meta: { [META_SERVER_INFO]: this.serverInfo() },
           instructions: SERVER_INSTRUCTIONS,
-          ttlMs: 3_600_000,
-          cacheScope: "public",
+          ...MCP_CACHE_SHARED,
         });
       case "ping":
         return done({});
       case "tools/list":
-        return done({ tools: toolsFor(version, req.ctx.scope === "generate") });
+        return done({ tools: toolsFor(version, req.ctx.scope, !!this.d.staff), ...MCP_CACHE_PER_CALLER });
       case "resources/list":
-        return done({ resources: [guideResource()] });
+        return done({ resources: [guideResource()], ...MCP_CACHE_SHARED });
       case "resources/read": {
         const r = readResource(m.params);
-        return "error" in r ? bad(RESOURCE_NOT_FOUND, r.error) : done(r.result);
+        return "error" in r ? bad(RESOURCE_NOT_FOUND, r.error) : done({ ...r.result, ...MCP_CACHE_SHARED });
       }
       case "tools/call": {
         const r = await this.callTool(req, m, version);
@@ -234,7 +245,7 @@ export class McpHandler {
       case "ping":
         return ok({});
       case "tools/list":
-        return ok({ tools: toolsFor(version, req.ctx.scope === "generate") });
+        return ok({ tools: toolsFor(version, req.ctx.scope, !!this.d.staff) });
       case "resources/list":
         return ok({ resources: [guideResource()] });
       case "resources/read": {
@@ -258,14 +269,18 @@ export class McpHandler {
   ): Promise<{ result: Record<string, unknown>; logCode?: string } | { status: number; error: { code: number; message: string } }> {
     const p = (m.params ?? {}) as { name?: unknown; arguments?: unknown };
     if (typeof p.name !== "string") return { status: 400, error: { code: JSONRPC.INVALID_PARAMS, message: "params.name is required" } };
-    const tool = TOOLS.find((t) => t.name === p.name);
+    const staffTool = STAFF_TOOL.get(p.name);
+    const tool = staffTool && !this.d.staff ? undefined : TOOLS.find((t) => t.name === p.name);
     if (!tool) return { status: 200, error: { code: JSONRPC.INVALID_PARAMS, message: `Unknown tool: ${p.name}` } };
     const args = p.arguments ?? {};
     const structured = supportsStructured(version);
     try {
+      // AC-API-02 — the permission comes first: the wrong key reads “not allowed”, not a complaint about its arguments.
+      if (!scopeAllows(req.ctx.scope, toolScope(tool))) throw new ApiError(403, "insufficient_scope", scopeRefusal(toolScope(tool)));
       // Over the limit → isError tool result with retry_after, so the model reads why and when to retry.
-      this.d.take(req.ctx, tool.name === "muse_generate" || tool.name === "muse_extend_video" || tool.name === "muse_chat" ? "create" : "read");
-      const out = await this.runTool(tool.name, args, req);
+      const heavy = staffTool ? staffTool.heavy : tool.name === "muse_generate" || tool.name === "muse_extend_video" || tool.name === "muse_chat";
+      this.d.take(req.ctx, heavy ? "create" : "read");
+      const out: ToolOut = staffTool ? { ...(await runStaffTool(this.d.staff as StaffApi, tool.name as StaffToolName, args, req)), jobs: [] } : await this.runTool(tool.name, args, req);
       return { result: await this.toolResult(out, structured) };
     } catch (e) {
       if (e instanceof ApiError) return { result: errorResult(e, structured, localeFromAcceptLanguage(headerText(req.headers["accept-language"])) ?? getLocale()), logCode: e.code };
@@ -273,7 +288,7 @@ export class McpHandler {
     }
   }
 
-  private async runTool(name: string, args: unknown, req: McpHttpRequest): Promise<{ text: string; data: Record<string, unknown>; jobs: ApiJob[] }> {
+  private async runTool(name: string, args: unknown, req: McpHttpRequest): Promise<ToolOut> {
     const s = this.d.service;
     const ctx = req.ctx;
     switch (name) {
@@ -368,6 +383,12 @@ export class McpHandler {
         const job = s.cancel(ctx, a.job_id, req.base);
         return { text: jobLine(job), data: { job }, jobs: [job] };
       }
+      case "muse_delete_output": {
+        const a = parseOrThrow(mcpDeleteOutputSchema, args);
+        const r = await s.trashOutput(ctx, a.asset_id);
+        const text = r.already_trashed ? `Output ${r.asset_id} was already in the PC's trash.` : `Output ${r.asset_id} moved to the PC's trash (the user can restore it there). Job ${r.job_id} stays in the history.`;
+        return { text, data: r, jobs: [] };
+      }
       case "muse_extend_video": {
         s.requireScope(ctx, "generate");
         const a = parseOrThrow(mcpExtendSchema, args);
@@ -389,8 +410,9 @@ export class McpHandler {
     throw new ApiError(404, "not_found", `Unknown tool ${name}`);
   }
 
-  private async toolResult(out: { text: string; data: Record<string, unknown>; jobs: ApiJob[] }, structured: boolean): Promise<Record<string, unknown>> {
+  private async toolResult(out: ToolOut, structured: boolean): Promise<Record<string, unknown>> {
     const content: Record<string, unknown>[] = [{ type: "text", text: `${out.text}\n\n${JSON.stringify(out.data)}` }];
+    if (structured) for (const l of out.links ?? []) content.push({ type: "resource_link", ...l });
     for (const job of out.jobs) {
       for (const o of job.outputs) {
         if (!o.available) continue;
@@ -405,6 +427,14 @@ export class McpHandler {
     if (structured) result.structuredContent = out.data;
     return result;
   }
+}
+
+/** What a tool hands back before it is shaped for the client's protocol revision. */
+interface ToolOut {
+  text: string;
+  data: Record<string, unknown>;
+  jobs: ApiJob[];
+  links?: StaffToolOut["links"];
 }
 
 function errorResult(e: ApiError, structured: boolean, locale: Locale): Record<string, unknown> {
@@ -427,9 +457,9 @@ function jobLine(j: ApiJob): string {
     .map((o) => (o.kind === "file" ? `\n  file ${o.filename ?? o.asset_id} (${o.bytes} bytes): ${o.download_url}` : `\n  ${o.kind} ${o.width}×${o.height}: ${o.download_url}`))
     .join("");
   const err = j.error ? ` — ${j.error.code}: ${j.error.message}` : j.note ? ` — ${j.note}` : "";
-  const conv = j.kind === "chat" && j.conversation_id ? ` conversation_id=${j.conversation_id}` : "";
+  const conv = j.conversation_id ? ` conversation_id=${j.conversation_id}` : "";
   const answer = j.result ? `\nMuse answered${j.result.text_truncated ? " (cut at 1 MiB — full text is the .md output)" : ""}:\n${j.result.text.slice(0, 20_000)}${j.result.text.length > 20_000 ? "\n[…see structured result.text]" : ""}` : "";
-  return `job ${j.id}: ${j.status} (${j.label})${conv}${err}${answer}${out}`;
+  return `job ${j.id}: ${j.status} (${j.label})${conv}${err}${answer}${j.result?.choices?.length ? `\nMuse options: ${JSON.stringify(j.result.choices)}` : ""}${out}`;
 }
 
 function chainLine(c: ApiChain): string {

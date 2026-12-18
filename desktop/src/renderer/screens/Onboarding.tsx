@@ -34,7 +34,7 @@ export function Onboarding() {
             <h1 className="text-xl font-semibold tracking-tight text-ink">{t("Chào anh, mình bắt đầu nhé")}</h1>
             <p className="text-base text-ink-2">{t("Bốn bước ngắn, khoảng hai phút.")}</p>
           </div>
-          <LanguageSwitch origin="onboarding" className="ml-auto" />
+          <LanguageSwitch origin="onboarding" className="ml-auto" compact />
         </div>
         <ol className="mt-8 flex items-center gap-3" aria-label={t("Các bước")}>
           {STEPS.map((label, i) => (

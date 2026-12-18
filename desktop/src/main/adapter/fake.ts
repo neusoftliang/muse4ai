@@ -24,6 +24,8 @@ export interface FakeConfig {
   history?: Map<string, string>; // prompt → remoteRef (for findByPrompt)
   ip?: string;
   country?: string;
+  /** What pressing “Log in” on the remembered account gives (absent = the adapter has no such step). */
+  resumeLogin?: "in" | "needs_user" | "no_offer";
   proxyDown?: boolean; // the account's proxy refuses connections (exit-IP and session checks fail)
   results?: number; // media per job
   media?: (kind: "image" | "video", seed: number) => Uint8Array; // realistic payloads for demo/E2E mode
@@ -78,7 +80,9 @@ export class FakeAdapter implements MuseAdapter {
   sentPrompts: string[] = [];
   private counter = 0;
   private readonly promptByRef = new Map<string, string>();
-  constructor(public accountId: string, public cfg: FakeConfig = {}) {}
+  constructor(public accountId: string, public cfg: FakeConfig = {}) {
+    if (cfg.resumeLogin) this.resumeLogin = async () => (this.resumeCalls++, cfg.resumeLogin!);
+  }
 
   private take(phase: FakeStep["phase"]): FakeStep | undefined {
     const s = this.cfg.script;
@@ -95,6 +99,10 @@ export class FakeAdapter implements MuseAdapter {
     const step = this.take("session");
     if (step && "error" in step) throw new AdapterError(step.error as ErrorClass, "fake session error");
   }
+
+  resumeCalls = 0;
+  /** Present only when the test asks for it, so every other test keeps the plain "needs login" behaviour. */
+  resumeLogin?: (signal?: AbortSignal) => Promise<"in" | "needs_user" | "no_offer">;
 
   async probeCapabilities(): Promise<Partial<Record<CapabilityKey, boolean>>> {
     const step = this.take("probe");

@@ -1,14 +1,16 @@
 import { getLocale } from "./i18n";
 
 // Number/date/size formatting in the UI language (spec §8, Build 2.0 R120).
-// vi: 1.234.567 · 02/11/2026 · 1,5 MB    en: 1,234,567 · Nov 2, 2026 · 1.5 MB    both: 24-hour clock.
+// vi: 1.234.567 · 02/11/2026 · 1,5 MB    en: 1,234,567 · Nov 2, 2026 · 1.5 MB    zh/ja: 1,234,567 · 2026年11月2日 · 1.5 MB
+// all: 24-hour clock.
 
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const en = () => getLocale() === "en";
-const vi = () => getLocale() === "vi";
-const groupSep = () => (vi() ? "." : ",");
-const decimal = (s: string) => (vi() ? s.replace(".", ",") : s);
+const en = () => getLocale() !== "vi";
+/** Chinese and Japanese write dates the same way: 2026年11月2日. */
+const zh = () => getLocale() === "zh" || getLocale() === "ja";
+const groupSep = () => (en() ? "," : ".");
+const decimal = (s: string) => (en() ? s : s.replace(".", ","));
 
 export function formatNumber(n: number): string {
   const s = Math.trunc(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, groupSep());
@@ -24,17 +26,16 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export function formatDate(t: number): string {
   const d = new Date(t);
+  if (zh()) return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   if (en()) return `${MONTHS_EN[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
-  if (!vi()) return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
 /** Day and month only: 02/11 (vi) / Nov 2 (en). */
 export function formatDayMonth(t: number): string {
   const d = new Date(t);
-  if (en()) return `${MONTHS_EN[d.getMonth()]} ${d.getDate()}`;
-  if (!vi()) return `${d.getMonth() + 1}月${d.getDate()}日`;
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  if (zh()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return en() ? `${MONTHS_EN[d.getMonth()]} ${d.getDate()}` : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }
 
 export function formatTime(t: number): string {

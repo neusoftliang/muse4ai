@@ -2,10 +2,11 @@ import { attributeMuseExtend, findMuseAcceptedTurn, museHistoryShown, museSnapsh
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { VERIFIED_CAPABILITIES } from "../../../shared/capabilities";
+import { vmConnectFirst, vmDisabled } from "../../../shared/gateway/vmState";
 import { parseTokenAmount, resetLabelToTime } from "../../../shared/quota";
-import { APP_ID, VM_WAKE_WAIT_MS, vmRunning } from "../../../shared/gateway/client";
+import type { SendTurn } from "../../../shared/execution";
 import type { CapabilityKey, JobKind, Quota } from "../../../shared/types";
-import { AbortedError, AdapterError, type MediaRef, type MuseAdapter, type ObserveHooks, type ObserveResult, type SubmitHooks, type SubmitResult, type SubmitSpec, sleep, throwIfAborted } from "../types";
+import { AbortedError, AdapterError, type MediaRef, type MuseAdapter, type ObserveHooks, type ObserveResult, type ResumeLoginResult, type SubmitHooks, type SubmitResult, type SubmitSpec, sleep, throwIfAborted } from "../types";
 import {
   ATTACHMENTS_FN,
   MUSE_TURNS_FN,
@@ -27,6 +28,7 @@ import {
   TIMEOUTS,
   UPLOAD_CONFIRMED_FN,
   VIDEO_EXT_RE,
+  RESUME_LOGIN_FN,
 } from "./selectors";
 
 /**
@@ -75,8 +77,8 @@ export interface PageCtl {
 export interface DriverDeps {
   page: () => PageCtl;
   exitIp: () => Promise<{ ip: string; country: string | null }>;
-  /** Account-wide send pacing shared with HTTP, before the durable send intent. */
-  beforeSend?: (signal: AbortSignal) => Promise<void>;
+  /** Account-wide send pacing shared with HTTP, before the durable send intent; the turn it returns ends at the click (R101). */
+  beforeSend?: (signal: AbortSignal) => Promise<SendTurn | void>;
   now?: () => number;
   /** Injectable for tests (deterministic time). */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -204,26 +206,15 @@ export class MuseDriver implements MuseAdapter {
     if (!this.onMuse()) await this.load(MUSE.home);
   }
 
-  private async sessionInfo(live = false): Promise<{ status: number; body: Record<string, unknown> | null }> {
+  private async sessionInfo(): Promise<{ status: number; body: Record<string, unknown> | null }> {
     const code = js(
-      `async (api, t, appId) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
-        try { const r = await fetch(api, { credentials: "include", redirect: "manual", signal: c.signal, ...(appId ? { cache: "no-store", headers: { "x-app-id": appId } } : {}) }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
+      `async (api, t) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
+        try { const r = await fetch(api, { credentials: "include", redirect: "manual", signal: c.signal }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
         catch (e) { return { status: 0, body: { error: String(e) } }; } finally { clearTimeout(tm); } }`,
-      live ? `${MUSE.sessionApi}?vm_state=live` : MUSE.sessionApi,
+      MUSE.sessionApi,
       TIMEOUTS.sessionFetch,
-      live ? APP_ID : null,
     );
     return this.page.eval(code, TIMEOUTS.sessionFetch + 3000);
-  }
-
-  private async composerReadyWhenVmUnknown(state: unknown, signal?: AbortSignal): Promise<boolean> {
-    if (typeof state !== "string" || state.toUpperCase() !== "UNKNOWN" || !this.onMuse()) return false;
-    throwIfAborted(signal);
-    const page = await this.page.eval<{ ready: boolean; login: boolean }>(js(READY_FN, SEL, TEXT.connecting)).catch(() => null);
-    throwIfAborted(signal);
-    if (!page?.ready || page.login || !this.onMuse()) return false;
-    this.d.log?.("vm status unknown but web composer is ready");
-    return true;
   }
 
   async checkSession(signal?: AbortSignal): Promise<void> {
@@ -243,37 +234,83 @@ export class MuseDriver implements MuseAdapter {
       // Not proven logged out — treat as transient so a healthy account is not disabled.
       throw new AdapterError("PRE_SUBMIT_TRANSIENT", `Muse chưa sẵn sàng (phiên ${info.status}${info.body?.status ? ` · ${String(info.body.status)}` : ""})`);
     }
-    if (!vmRunning(info.body.vm_state) && info.body.vm_state !== "DISABLED" && typeof info.body.vm_id === "string") {
-      if (await this.composerReadyWhenVmUnknown(info.body.vm_state, signal)) return;
+    // The machine state is read by the rule the direct channel uses (shared/gateway/vmState): RUNNING/LIVE/READY, a
+    // missing state and UNKNOWN are used as they are, DISABLED is never woken, anything else (SUSPENDED…) gets a wake.
+    const state = info.body.vm_state;
+    if (!vmConnectFirst(state) && !vmDisabled(state) && typeof info.body.vm_id === "string") {
       await this.wake(String(info.body.vm_id), signal);
     }
   }
 
   private async wake(vmId: string, signal?: AbortSignal): Promise<void> {
-    const code = js(
-      `async (api, body, t) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
+    const attempt = randomUUID();
+    const request = (retry: number) =>
+      this.page.eval(
+        js(
+          `async (api, body, t) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
         try { const r = await fetch(api, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: c.signal }); return r.status; }
         catch (e) { return 0; } finally { clearTimeout(tm); } }`,
-      MUSE.wakeApi,
-      { vm_id: vmId, retry_count: 0, connect_attempt_id: randomUUID() },
-      TIMEOUTS.wakeFetch,
-    );
-    const wakeStatus = await this.page.eval<number>(code, TIMEOUTS.wakeFetch + 3000);
-    const until = this.now() + VM_WAKE_WAIT_MS;
-    let sessionStatus = 0;
-    let state = "—";
+          MUSE.wakeApi,
+          { vm_id: vmId, retry_count: retry, connect_attempt_id: attempt },
+          TIMEOUTS.wakeFetch,
+        ),
+        TIMEOUTS.wakeFetch + 3000,
+      );
+    // Same cadence as the direct channel (shared/gateway/client.ts): ask again every 2 s, repeat the wake request
+    // every `wakeRepeat` with a rising retry count, give up after `wakePoll`.
+    const until = this.now() + TIMEOUTS.wakePoll;
+    let retry = 0;
+    let lastRequest = -Infinity;
     while (this.now() < until) {
+      if (this.now() - lastRequest >= TIMEOUTS.wakeRepeat) {
+        lastRequest = this.now();
+        await request(retry++);
+      }
       await this.wait(2000, signal);
-      const s = await this.sessionInfo(true);
-      sessionStatus = s.status;
-      const observed = s.body?.vm_state;
-      state = typeof observed === "string" && /^[a-z0-9_-]{1,32}$/i.test(observed) ? observed : "—";
-      if (s.status === 200 && state !== "—" && (vmRunning(state) || state === "DISABLED")) return;
-      if (s.status === 401) throw new AdapterError("SESSION_EXPIRED", "Phiên đăng nhập Muse đã hết");
-      if (s.status === 403) throw new AdapterError("CHECKPOINT", "Muse từ chối truy cập (cần xác minh hoặc vùng không hỗ trợ)");
-      if (s.status === 200 && await this.composerReadyWhenVmUnknown(state, signal)) return;
+      const s = await this.sessionInfo();
+      // Only a real session answer counts; after a wake Muse may keep saying UNKNOWN while the machine already works.
+      if (s.status === 200 && s.body && vmConnectFirst(s.body.vm_state)) return;
     }
-    throw new AdapterError("PRE_SUBMIT_TRANSIENT", `Máy ảo Muse chưa khởi động xong (wake HTTP ${wakeStatus} · session HTTP ${sessionStatus} · VM ${state})`);
+    throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Máy ảo Muse chưa khởi động xong");
+  }
+
+  async resumeLogin(signal?: AbortSignal): Promise<ResumeLoginResult> {
+    const sig = signal ?? new AbortController().signal;
+    type S = { ready: boolean; form: boolean; offer: boolean };
+    const read = (click: boolean) => this.page.eval<S | null>(js(RESUME_LOGIN_FN, SEL, click, new URL(MUSE.home).origin)).catch(() => null);
+    throwIfAborted(sig);
+    await this.load(MUSE.home);
+    let pressed = false;
+    const offerUntil = this.now() + TIMEOUTS.resumeOffer;
+    while (this.now() < offerUntil) {
+      throwIfAborted(sig);
+      if (!this.onMuse()) return "needs_user"; // Muse sent the page elsewhere (its sign-in site): the user's turn
+      const s = await read(false);
+      if (s?.ready) return "in";
+      if (s?.form) return "needs_user";
+      if (s?.offer) {
+        throwIfAborted(sig);
+        // Consume the attempt before dispatch: navigation may destroy the evaluation reply after the click landed.
+        pressed = true;
+        const c = await read(true);
+        if (c?.ready) return "in";
+        if (c?.form) return "needs_user";
+        break;
+      }
+      await this.wait(500, sig);
+    }
+    if (!pressed) return "no_offer";
+    this.d.log?.("muse remembered account: attempted Log in once");
+    const until = this.now() + TIMEOUTS.resumeLogin;
+    while (this.now() < until) {
+      throwIfAborted(sig);
+      await this.wait(1000, sig);
+      if (!this.onMuse()) return "needs_user";
+      const s = await read(false);
+      if (s?.ready) return "in";
+      if (s?.form) return "needs_user";
+    }
+    return "needs_user";
   }
 
   async probeCapabilities(): Promise<Partial<Record<CapabilityKey, boolean>>> {
@@ -355,9 +392,15 @@ export class MuseDriver implements MuseAdapter {
     const current = await this.page.eval<string>(js(`(sel) => (document.querySelector(sel.textarea) || {}).value || ""`, SEL));
     if (current !== message) throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Prompt trong ô nhập của Muse bị thay đổi");
     const before = await this.state();
-    await this.d.beforeSend?.(signal);
-    throwIfAborted(signal);
-    hooks.onBeforeSend();
+    const turn = await this.d.beforeSend?.(signal);
+    try {
+      throwIfAborted(signal);
+      hooks.onBeforeSend();
+    } catch (e) {
+      turn?.cancel();
+      throw e;
+    }
+    turn?.sent();
     // ---- after this line nothing may be retried automatically (R12). Exactly one click; no Enter fallback.
     try {
       const clicked = await this.page.click(SEND_MARK);
@@ -436,6 +479,24 @@ export class MuseDriver implements MuseAdapter {
     let otherStable = 0;
     let lastOtherKey = "";
     let reloaded = false;
+    let coverOnly = false;
+    // Reply in, no usable attachment seen: open the thread once more before judging — a result Muse finished on a page
+    // that sat hidden may only show on a fresh load (seen on the reference VPS 27/10/2026). Everything in the
+    // job's own thread is ours, so the baseline starts empty, as after a restart.
+    const reopenOnce = async (threadRef: string, quietMs: number, why: string): Promise<void> => {
+      reloaded = true;
+      this.d.log?.(why, { kind, quietMs });
+      await this.reopenThread(threadRef, signal);
+      resumed = true;
+      baseline = new Set<string>();
+      baseAgents = 0;
+      stable = 0;
+      lastKey = "";
+      quietSince = 0;
+      lastText = "";
+      otherStable = 0;
+      lastOtherKey = "";
+    };
     while (this.now() - t0 < hooks.timeoutMs) {
       throwIfAborted(signal);
       await this.wait(TIMEOUTS.pollMs, signal);
@@ -501,6 +562,15 @@ export class MuseDriver implements MuseAdapter {
       const quietFor = this.now() - quietSince;
       if (TEXT.quota.test(s.agentText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true });
       if (fresh.length) {
+        // Issue #27 — a video attachment whose player has not mounted shows only its cover picture. That is a video
+        // still loading, never "an image instead of a video": reopen the thread once, then keep waiting for the file.
+        if (kind === "video" && fresh.some((m) => /video/i.test(m.tid) && !m.vSrc)) {
+          coverOnly = true;
+          const ref = remoteRef ?? (s.path.startsWith("/thread/") ? s.path : null);
+          if (quietFor >= TIMEOUTS.refusalGrace[kind] && !reloaded && ref) await reopenOnce(ref, quietFor, "muse video shows only its cover, re-opening thread");
+          continue;
+        }
+        coverOnly = false;
         // Only media of the other kind (e.g. a still image for a video job): hand it to the coordinator after the grace.
         const k = allSources(fresh).join("|");
         otherStable = k === lastOtherKey ? otherStable + 1 : 1;
@@ -515,28 +585,14 @@ export class MuseDriver implements MuseAdapter {
       if (graceOver && classifyMuseReply(s.agentText) === "provider_error") throw replyError(s.agentText);
       const threadRef = remoteRef ?? (s.path.startsWith("/thread/") ? s.path : null);
       if (graceOver && !reloaded && threadRef) {
-        // Reply in, no attachment seen: open the thread once more before judging — a result Muse finished on a page
-        // that sat hidden may only show on a fresh load (seen on the reference VPS 27/10/2026). Everything in the
-        // job's own thread is ours, so the baseline starts empty, as after a restart.
-        reloaded = true;
-        this.d.log?.("muse result not seen after reply, re-opening thread", { kind, quietMs: quietFor });
-        await this.reopenThread(threadRef, signal);
-        resumed = true;
-        baseline = new Set<string>();
-        baseAgents = 0;
-        stable = 0;
-        lastKey = "";
-        quietSince = 0;
-        lastText = "";
-        otherStable = 0;
-        lastOtherKey = "";
+        await reopenOnce(threadRef, quietFor, "muse result not seen after reply, re-opening thread");
         continue;
       }
       // Says it produced a file, or offers to animate the result — keep waiting for the attachment.
       if (TEXT.mediaReport.test(s.agentText) || TEXT.mediaOffer.test(s.agentText)) continue;
       if (graceOver) throw replyError(s.agentText);
     }
-    throw new AdapterError("AMBIGUOUS_SUBMIT", "Quá thời gian chờ Muse trả kết quả", { afterSend: true });
+    throw new AdapterError("AMBIGUOUS_SUBMIT", coverOnly ? "Muse đã tạo video nhưng trang chưa tải được tệp video" : "Quá thời gian chờ Muse trả kết quả", { afterSend: true });
   }
 
   private async turns(): Promise<TurnsState> {
@@ -622,10 +678,16 @@ export class MuseDriver implements MuseAdapter {
     const current = await this.page.eval<string>(js(`(sel) => (document.querySelector(sel.textarea) || {}).value || ""`, SEL));
     if (current !== message) throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Lời nhắn trong ô nhập của Muse bị thay đổi");
     throwIfAborted(hooks.signal);
-    await this.d.beforeSend?.(hooks.signal);
-    throwIfAborted(hooks.signal);
-    hooks.onCheckpoint(checkpoint);
-    hooks.onBeforeSend(source.conversation);
+    const turn = await this.d.beforeSend?.(hooks.signal);
+    try {
+      throwIfAborted(hooks.signal);
+      hooks.onCheckpoint(checkpoint);
+      hooks.onBeforeSend(source.conversation);
+    } catch (e) {
+      turn?.cancel();
+      throw e;
+    }
+    turn?.sent();
     // ---- after this line nothing may be retried automatically (R12/R58). Exactly one click.
     let clicked = false;
     try {

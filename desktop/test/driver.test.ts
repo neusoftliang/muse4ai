@@ -5,8 +5,8 @@ import { AdapterError } from "../src/main/adapter/types";
 // Scripted fake page: answers each in-page script by recognising what it asks for.
 interface Scene {
   session?: { status: number; body: Record<string, unknown> | null };
-  liveSession?: () => { status: number; body: Record<string, unknown> | null };
-  wakeStatus?: number;
+  /** Answers to successive session reads (the last one repeats); wins over `session`. */
+  sessions?: { status: number; body: Record<string, unknown> | null }[];
   ready?: boolean;
   login?: boolean;
   send?: "ready" | "disabled" | "no-button";
@@ -34,6 +34,7 @@ function fakePage(scene: Scene) {
   let clicked = 0;
   let opens = 0;
   let stateIdx = 0;
+  let sessionIdx = 0;
   let cur = "https://muse.ai/thread/new";
   const log: string[] = [];
   const page: PageCtl = {
@@ -53,9 +54,15 @@ function fakePage(scene: Scene) {
     },
     eval: async <T,>(code: string): Promise<T> => {
       const r = (v: unknown) => v as T;
-      if (code.includes("/api/hatch/vm/wake")) return r(scene.wakeStatus ?? 200);
-      if (code.includes("vm_state=live") && scene.liveSession) return r(scene.liveSession());
-      if (code.includes("/api/session")) return r(scene.session ?? { status: 200, body: { status: "assigned", vm_state: "RUNNING" } });
+      if (code.includes("/api/hatch/vm/wake")) {
+        log.push("wake " + (/vm_id\\?":\\?"([^"\\]+)/.exec(code)?.[1] ?? "?"));
+        log.push("retry " + (/retry_count\\?":(\d+)/.exec(code)?.[1] ?? "?"));
+        return r(null);
+      }
+      if (code.includes("/api/session")) {
+        if (scene.sessions) return r(scene.sessions[Math.min(sessionIdx++, scene.sessions.length - 1)]);
+        return r(scene.session ?? { status: 200, body: { status: "assigned", vm_state: "RUNNING" } });
+      }
       if (code.includes("data-hatch-shell-hydration-state") && code.includes("hasTextarea")) return r({ ready: scene.ready ?? true, login: !!scene.login, loginText: "", hasBody: true, hasTextarea: true });
       if (code.includes("data-muse4ai-send")) return r(scene.send ?? "ready");
       if (code.includes("HTMLTextAreaElement.prototype")) {
@@ -105,42 +112,57 @@ const mk = (scene: Scene) => {
 const spec = { jobId: "j1", kind: "image" as const, mode: "text" as const, prompt: "a cat", referencePaths: [] };
 const hooks = () => ({ signal: new AbortController().signal, onBeforeSend: () => undefined });
 
-describe("Muse VM wake", () => {
-  const sleeping = { status: 200, body: { status: "assigned", vm_state: "SUSPENDED", vm_id: "vm-test" } };
-  const unknown = { status: 200, body: { ...sleeping.body, vm_state: "UNKNOWN" } };
-
-  it("accepts an assigned session with UNKNOWN if the web composer is ready", async () => {
-    const started = clock;
-    const { d } = mk({ session: unknown, ready: true });
-    await expect(d.checkSession()).resolves.toBeUndefined();
-    expect(clock).toBe(started);
+describe("H53-03 MuseDriver.resumeLogin", () => {
+  it("consumes the single click even when navigation destroys its evaluation reply", async () => {
+    let now = 0;
+    let clicks = 0;
+    const f = fakePage({});
+    f.page.eval = async <T,>(code: string) => {
+      if (code.includes("const EMAIL")) {
+        if (code.includes(',true,')) { clicks++; throw new Error("execution context destroyed"); }
+        return { ready: false, form: false, offer: true } as T;
+      }
+      return null as T;
+    };
+    const d = new MuseDriver({ page: () => f.page, exitIp: async () => ({ ip: "1.1.1.1", country: "US" }), now: () => now, sleep: async (ms) => { now += ms; } });
+    expect(await d.resumeLogin()).toBe("needs_user");
+    expect(clicks).toBe(1);
   });
 
-  it("does not accept UNKNOWN when the composer is still unavailable", async () => {
-    const { d } = mk({ session: unknown, liveSession: () => unknown, ready: false });
-    await expect(d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT", message: expect.stringContaining("VM UNKNOWN") });
+  it("a password/checkpoint form is left to the user without clicking", async () => {
+    let now = 0;
+    let clicks = 0;
+    const f = fakePage({});
+    f.page.eval = async <T,>(code: string) => {
+      if (code.includes(',true,')) clicks++;
+      return { ready: false, form: true, offer: false } as T;
+    };
+    const d = new MuseDriver({ page: () => f.page, exitIp: async () => ({ ip: "1.1.1.1", country: "US" }), now: () => now, sleep: async (ms) => { now += ms; } });
+    expect(await d.resumeLogin()).toBe("needs_user");
+    expect(clicks).toBe(0);
   });
 
-  it("uses the ready web composer if the realtime state stays UNKNOWN after waking", async () => {
-    const started = clock;
-    const { d } = mk({ session: sleeping, liveSession: () => unknown, ready: true });
-    await expect(d.checkSession()).resolves.toBeUndefined();
-    expect(clock - started).toBe(2000);
+  it("an already cancelled request never even navigates", async () => {
+    const f = fakePage({});
+    const abort = new AbortController();
+    abort.abort();
+    const d = new MuseDriver({ page: () => f.page, exitIp: async () => ({ ip: "1.1.1.1", country: "US" }) });
+    await expect(d.resumeLogin(abort.signal)).rejects.toThrow();
+    expect(f.log).toEqual([]);
   });
 
-  it("waits past 20 seconds and accepts a live state from the realtime status check", async () => {
-    const started = clock;
-    const { d } = mk({
-      session: sleeping,
-      liveSession: () => ({ status: 200, body: { vm_state: clock - started >= 26_000 ? "live" : "STARTING" } }),
-    });
-    await expect(d.checkSession()).resolves.toBeUndefined();
-    expect(clock - started).toBe(26_000);
-  });
-
-  it("reports the actual wake and status responses when the VM never becomes ready", async () => {
-    const { d } = mk({ session: sleeping, wakeStatus: 503, liveSession: () => ({ status: 200, body: { vm_state: "SUSPENDED" } }) });
-    await expect(d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT", message: expect.stringContaining("wake HTTP 503 · session HTTP 200 · VM SUSPENDED") });
+  it("cancellation during the offer read prevents the click", async () => {
+    const f = fakePage({});
+    const abort = new AbortController();
+    let clicks = 0;
+    f.page.eval = async <T,>(code: string) => {
+      if (code.includes(',true,')) clicks++;
+      abort.abort();
+      return { ready: false, form: false, offer: true } as T;
+    };
+    const d = new MuseDriver({ page: () => f.page, exitIp: async () => ({ ip: "1.1.1.1", country: "US" }) });
+    await expect(d.resumeLogin(abort.signal)).rejects.toThrow();
+    expect(clicks).toBe(0);
   });
 });
 
@@ -167,6 +189,64 @@ describe("MuseDriver.checkSession", () => {
   });
   it("an unexpected answer without login proof is transient, not a logout", async () => {
     await expect(mk({ session: { status: 200, body: { status: "pending" } } }).d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT" });
+  });
+
+  // Machine state. Live 06/12 (2.1.0-beta.1 on the lab VPS): Muse answered `vm_state: UNKNOWN` for Thử A while its page
+  // showed "Connected"; the check waited for RUNNING, failed three times in a row and the account was paused.
+  const assigned = (vm_state?: string) => ({ status: 200, body: { status: "assigned", vm_id: "vm-123", ...(vm_state === undefined ? {} : { vm_state }) } });
+  const wakes = (log: string[]) => log.filter((l) => l.startsWith("wake "));
+  /** The `retry_count` of each wake request, in order. */
+  const retries = (log: string[]) => log.filter((l) => l.startsWith("retry ")).map((l) => Number(l.slice(6)));
+
+  it("UNKNOWN is a working machine: the check passes without a wake", async () => {
+    for (const st of ["UNKNOWN", "unknown"]) {
+      const m = mk({ session: assigned(st) });
+      await expect(m.d.checkSession()).resolves.toBeUndefined();
+      expect(wakes(m.log)).toEqual([]);
+    }
+  });
+  it("RUNNING, LIVE, READY and a missing state pass without a wake", async () => {
+    for (const st of ["RUNNING", "live", "READY", "", undefined]) {
+      const m = mk({ session: assigned(st) });
+      await expect(m.d.checkSession()).resolves.toBeUndefined();
+      expect(wakes(m.log)).toEqual([]);
+    }
+  });
+  it("SUSPENDED is woken once and passes when Muse then says RUNNING", async () => {
+    const m = mk({ sessions: [assigned("SUSPENDED"), assigned("SUSPENDED"), assigned("RUNNING")] });
+    await expect(m.d.checkSession()).resolves.toBeUndefined();
+    expect(wakes(m.log)).toEqual(["wake vm-123"]);
+  });
+  it("SUSPENDED that turns UNKNOWN after the wake passes (the wake worked while the state stayed UNKNOWN, 04/12)", async () => {
+    const m = mk({ sessions: [assigned("SUSPENDED"), assigned("UNKNOWN")] });
+    await expect(m.d.checkSession()).resolves.toBeUndefined();
+    expect(wakes(m.log)).toEqual(["wake vm-123"]);
+  });
+  it("public issues #13/#17: a machine that needs 32 s to start passes — the wake is repeated every 10 s (20 s and a single wake failed the job)", async () => {
+    // The first read and 15 polls (2 s apart) say SUSPENDED, the 16th says UNKNOWN.
+    const m = mk({ sessions: [...Array(16).fill(assigned("SUSPENDED")), assigned("UNKNOWN")] });
+    const t0 = clock;
+    await expect(m.d.checkSession()).resolves.toBeUndefined();
+    expect(clock - t0).toBe(32_000);
+    expect(wakes(m.log)).toEqual(Array(4).fill("wake vm-123")); // at 0, 10, 20 and 30 s
+    expect(retries(m.log)).toEqual([0, 1, 2, 3]);
+  });
+  it("a machine that stays SUSPENDED fails as transient after the bounded wait (60 s, six wake requests)", async () => {
+    const m = mk({ session: assigned("SUSPENDED") });
+    const t0 = clock;
+    await expect(m.d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT", message: "Máy ảo Muse chưa khởi động xong" });
+    expect(wakes(m.log)).toEqual(Array(6).fill("wake vm-123"));
+    expect(retries(m.log)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(clock - t0).toBe(60_000);
+  });
+  it("a failed session read during the wake wait never counts as a running machine", async () => {
+    const m = mk({ sessions: [assigned("SUSPENDED"), { status: 0, body: null }] });
+    await expect(m.d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT" });
+  });
+  it("DISABLED is never woken", async () => {
+    const m = mk({ session: assigned("DISABLED") });
+    await m.d.checkSession().catch(() => undefined);
+    expect(wakes(m.log)).toEqual([]);
   });
 });
 
@@ -225,6 +305,31 @@ describe("MuseDriver.observe", () => {
   });
   it("a reply that reports a produced file is not a refusal (keeps waiting)", async () => {
     await expect(obs({ states: [{ path: ref, agentCount: 1, agentText: "Saved as output.webp" }] }, "image", 60_000)).rejects.toMatchObject({ cls: "AMBIGUOUS_SUBMIT" });
+  });
+  describe("issue #27 — a video that shows only its cover picture", () => {
+    const cover = { tid: "hatch-chat-attachment-presentation-video", hasVideo: false, src: "blob:cover", vSrc: "", iSrc: "blob:cover", w: 1280, h: 720 };
+    const video = { ...cover, hasVideo: true, src: "blob:v", vSrc: "blob:v" };
+    const done = { path: ref, agentCount: 1, agentText: "Here is your video." };
+    it("is never reported as an image: the job waits and ends unverified (not failed) at the timeout", async () => {
+      const m = mk({ states: [{ path: ref, stop: true }, { ...done, media: [cover] }] });
+      await m.d.submit({ ...spec, kind: "video" }, hooks());
+      const e = await m.d.observe(ref, "video", { signal: new AbortController().signal, timeoutMs: 600_000 }).catch((x) => x);
+      expect(e.cls).toBe("AMBIGUOUS_SUBMIT");
+      expect(e.message).toBe("Muse đã tạo video nhưng trang chưa tải được tệp video");
+      expect(m.log.filter((l) => l === "load https://muse.ai" + ref)).toHaveLength(1);
+    });
+    it("is collected as soon as the player mounts, however long the cover stood alone", async () => {
+      const m = mk({ states: [{ path: ref, stop: true }, ...Array.from({ length: 60 }, () => ({ ...done, media: [cover] })), { ...done, media: [video] }] });
+      await m.d.submit({ ...spec, kind: "video" }, hooks());
+      const r = await m.d.observe(ref, "video", { signal: new AbortController().signal, timeoutMs: 900_000 });
+      expect(r.media.map((x) => ({ src: x.src, kind: x.kind }))).toEqual([{ src: "blob:v", kind: "video" }]);
+    });
+    it("a real still image for a video job is still handed over as an image", async () => {
+      const m = mk({ states: [{ path: ref, stop: true }, { ...done, media: [img] }] });
+      await m.d.submit({ ...spec, kind: "video" }, hooks());
+      const r = await m.d.observe(ref, "video", { signal: new AbortController().signal, timeoutMs: 600_000 });
+      expect(r.media.map((x) => x.kind)).toEqual(["image"]);
+    });
   });
   it("quota text in the finished reply becomes QUOTA_LIMIT", async () => {
     await expect(obs({ states: [{ path: ref, agentCount: 1, agentText: "You've reached your weekly limit reached." }] })).rejects.toMatchObject({ cls: "QUOTA_LIMIT" });

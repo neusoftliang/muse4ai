@@ -1,5 +1,6 @@
 import { HandshakeError, initiatorHandshake, type Transport } from "./noise";
 import { bytes, concat, decodeFields, fieldBytes, fieldString, fieldVarint, num, ProtoError, str, utf8Decoder, utf8Encoder } from "./proto";
+import { vmConnectFirst, vmDisabled, vmRunning } from "./vmState";
 
 // Muse “hatch” gateway client (Build 2.0 R93–R95). Pure TypeScript: the page bundle runs it inside the account's own
 // hidden page (cookies, proxy and proxy login stay in Chromium); tests run it in Node against a fake responder.
@@ -34,7 +35,6 @@ export interface GatewayEnv {
   clearTimeout: (t: unknown) => void;
 }
 
-export type ConnectFailure = "session" | "wake" | "token" | "socket" | "handshake" | "challenge";
 type HttpStage = "session" | "wake" | "token" | "notary" | "list";
 type SafeBody = Record<string, string | number | boolean>;
 
@@ -55,29 +55,57 @@ function summarizeHttpBody(value: unknown): SafeBody {
   result.hasNotaryToken = Boolean(raw.notary_token ?? raw.notaryToken);
   return result;
 }
+export type ConnectFailure = "network" | "session" | "disabled" | "wake" | "asleep" | "token" | "socket" | "handshake" | "challenge";
+/** What the owner sees when Muse has disconnected the account itself; `classifyGatewaySignal` reads it as a checkpoint. */
+/** The session read got no HTTP answer: network or the account's proxy, never a Muse verdict. */
+export const MUSE_UNREACHABLE = "Không kết nối được tới Muse qua mạng/proxy của tài khoản";
+export const MUSE_DISCONNECTED = "Muse đã ngắt account này để bảo vệ thông tin (Muse is disconnected) — mở account trong ứng dụng và gửi yêu cầu cho Muse để nối lại";
+/**
+ * Muse's machine runs several services behind one tunnel; a request frame names its target service (field 1 of the
+ * envelope) the way Muse's web app does (`ServiceType`): `daemon` for chat/files/schedules, `sentinel` for connector
+ * permissions, `authd` for custom connectors (live 17/11).
+ */
+export const SERVICE = { daemon: 0, sentinel: 1, authd: 3 } as const;
+export type MuseService = (typeof SERVICE)[keyof typeof SERVICE];
 /** Longest wait for a suspended Muse machine to report RUNNING after a wake request. */
 export const VM_WAKE_WAIT_MS = 90_000;
-/** A missing state is treated as running (older responses); any other non-running state is woken first. */
-export function vmRunning(state: unknown): boolean {
-  return typeof state !== "string" || state === "" || /^(running|live|ready)$/i.test(state);
-}
-
-/** UNKNOWN can lag behind an assigned VM. The token and handshake still have to succeed. */
-function canTryUnknownVm(info: Record<string, unknown>, vmId: string): boolean {
-  return typeof info.vm_state === "string" && info.vm_state.toUpperCase() === "UNKNOWN"
-    && info.status === "assigned" && !!vmId && (info.vm_id ?? info.vmId) === vmId
-    && Boolean(info.endpoint_url ?? info.endpointUrl);
-}
+export { vmConnectFirst, vmRunning } from "./vmState";
 export class GatewayError extends Error {
   constructor(
     message: string,
     /** connect_failed | stream_lost | protocol_mismatch | fetch_failed — maps to HttpReason (R89). */
     readonly reason: "connect_failed" | "stream_lost" | "protocol_mismatch" | "fetch_failed",
-    readonly detail: { step?: ConnectFailure; status?: number } = {},
+    readonly detail: { step?: ConnectFailure; status?: number; wake?: WakeTrace } = {},
   ) {
     super(message);
   }
 }
+
+/**
+ * What a connect saw while it woke the account's machine: the states Muse reported in the order they first appeared,
+ * how long the wait took and how many times the socket was tried while Muse said UNKNOWN (0: the first socket, sent
+ * along with the wake, opened by itself — slowly). Diagnostics only — it is what the log shows when a cold start is
+ * slow, and it carries nothing about the account.
+ */
+export interface WakeTrace {
+  states: string[];
+  ms: number;
+  tries: number;
+}
+/** While Muse answers UNKNOWN during a wake, the socket is tried at most this often. */
+export const VM_WAKE_TRY_GAP_MS = 5_000;
+/** How long a socket may take to open on a machine that is expected to be up. */
+export const SOCKET_OPEN_MS = 30_000;
+/**
+ * The same on a machine Muse reports as UNKNOWN, which is up or asleep: one that is up opens within a second or two,
+ * one that sleeps would use the whole wait for nothing (cold starts 06/12, installed 2.1.0-beta.1: 30 s lost on Thử A
+ * and Thử B before the wake even began).
+ */
+export const VM_UNSURE_SOCKET_MS = 15_000;
+/** A machine that is up takes the socket and the handshake in a second or two; one that needed this long was waking. */
+export const VM_SLOW_OPEN_MS = 5_000;
+type Connected = { vmState: string | null; woke: boolean; wake?: WakeTrace };
+const stateLabel = (v: unknown): string => (typeof v === "string" && v ? v.slice(0, 30) : "(none)");
 
 interface Stream {
   id: number;
@@ -122,6 +150,10 @@ export class GatewayClient {
   errors: string[] = [];
   private handshakeWaiter: ((m: Uint8Array) => void) | null = null;
   private httpTrace = new Map<HttpStage, { status: number | null; attempts: number; body: SafeBody }>();
+  /** When this connect sent a wake along with its first try (state UNKNOWN); null when it did not. */
+  private earlyWakeAt: number | null = null;
+  /** The connect running now. */
+  private connecting: Promise<Connected> | null = null;
 
   constructor(private env: GatewayEnv) {}
 
@@ -131,15 +163,33 @@ export class GatewayClient {
 
   /**
    * Session info → (wake a sleeping machine) → token → notary token → WebSocket → Noise XX. A socket that will not open
-   * is retried once after a wake request. Throws GatewayError(connect_failed).
+   * is retried once after a wake request; so is a handshake that got no answer when the wake was sent along with the
+   * first try (state UNKNOWN), because a machine that is still waking can take the socket and stay silent.
+   * Throws GatewayError(connect_failed).
+   *
+   * One connect runs at a time: a connect begins by closing the socket, so a second caller that started its own (the
+   * health probe 60 s after the app opened, while a job was still connecting) cut the first one off and the two kept
+   * closing each other's sockets. The second caller waits and takes the first one's connection; only when that one
+   * failed does it try for itself, afterwards.
    */
-  async connect(): Promise<{ vmState: string | null; woke: boolean }> {
-    this.httpTrace.clear();
+  async connect(opts: { wake?: boolean } = {}): Promise<Connected> {
+    const before = this.connecting;
+    const run = (async () => {
+      if (before) {
+        try {
+          const r = await before;
+          if (this.isOpen()) return r;
+        } catch {
+          /* that caller has its error; this one tries for itself */
+        }
+      }
+      return this.connectAlone(opts);
+    })();
+    this.connecting = run;
     try {
-      return await this.connectOnce(false);
-    } catch (err) {
-      if (!(err instanceof GatewayError) || err.detail.step !== "socket") throw err;
-      return this.connectOnce(true);
+      return await run;
+    } finally {
+      if (this.connecting === run) this.connecting = null;
     }
   }
 
@@ -149,6 +199,27 @@ export class GatewayClient {
 
   httpDiagnostics() {
     return Array.from(this.httpTrace, ([stage, response]) => ({ stage, ...response }));
+  }
+
+  private async connectAlone(opts: { wake?: boolean }): Promise<Connected> {
+    this.httpTrace.clear();
+    const allowWake = opts.wake !== false;
+    this.earlyWakeAt = null;
+    try {
+      return await this.connectOnce(false, allowWake);
+    } catch (err) {
+      if (!allowWake || !(err instanceof GatewayError)) throw err;
+      const step = err.detail.step;
+      if (step !== "socket" && !(step === "handshake" && this.earlyWakeAt !== null)) throw err;
+      return this.connectOnce(true, true);
+    }
+  }
+
+  private sendWake(vmId: string, retry: number): Promise<unknown> {
+    return Promise.resolve()
+      .then(() => this.env.fetch("/api/hatch/vm/wake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vm_id: vmId, retry_count: retry }) }))
+      .then(async (response) => this.recordHttp("wake", response.status, await response.json().catch(() => null)))
+      .catch(() => this.recordHttp("wake", null, null));
   }
 
   private async readSession(): Promise<{ info: Record<string, unknown>; status: number }> {
@@ -161,32 +232,65 @@ export class GatewayClient {
 
   /**
    * Muse suspends an idle account's machine; its own web app then sends POST /api/hatch/vm/wake {vm_id, retry_count}
-   * and connects once the session reports RUNNING. Same here: wake, re-ask every 2 s, repeat the wake every 10 s,
-   * give up after VM_WAKE_WAIT_MS.
+   * and connects once the machine is up. Same here: wake, re-ask every 2 s, repeat the wake every 10 s, give up after
+   * VM_WAKE_WAIT_MS. RUNNING (or an answer without a state) ends the wait. UNKNOWN is what Muse keeps answering for a
+   * machine that is already up again (cold starts on Thử A and Thử B, 06/12: the wait never saw RUNNING, failed after
+   * 90 s and the very next attempt connected at once) — so on UNKNOWN the socket is tried, at most every
+   * VM_WAKE_TRY_GAP_MS; a socket or handshake that fails there only means "not up yet" and the wait goes on.
+   * A wake that this connect already sent along with its first try counts as the first one: the next goes out 10 s
+   * after it, numbered on. Returns true when it opened the connection itself.
    */
-  private async wake(vmId: string): Promise<Record<string, unknown>> {
+  private async wakeAndWait(vmId: string, info: Record<string, unknown>, endpoint: string, trace: WakeTrace): Promise<{ info: Record<string, unknown>; opened: boolean }> {
     const t0 = this.env.now();
-    let retry = 0;
-    let lastWake = -Infinity;
-    let info: Record<string, unknown> = {};
+    let retry = this.earlyWakeAt === null ? 0 : 1;
+    let lastWake = this.earlyWakeAt ?? -Infinity;
+    let lastTry = -Infinity;
+    const done = (i: Record<string, unknown>, opened: boolean) => {
+      trace.ms = this.env.now() - t0;
+      return { info: i, opened };
+    };
     while (this.env.now() - t0 < VM_WAKE_WAIT_MS) {
       if (this.env.now() - lastWake >= 10_000) {
         lastWake = this.env.now();
-        const response = await this.env.fetch("/api/hatch/vm/wake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vm_id: vmId, retry_count: retry++ }) }).catch(() => null);
-        this.recordHttp("wake", response?.status ?? null, await response?.json().catch(() => null));
+        await this.sendWake(vmId, retry++);
       }
       await new Promise<void>((res) => this.env.setTimeout(res, 2_000));
-      info = (await this.readSession()).info;
-      if (vmRunning(info.vm_state) || canTryUnknownVm(info, vmId)) return info;
+      const s = await this.readSession();
+      // Only a real answer says anything about the machine: a read that failed is not "no state, so it runs".
+      if (s.status !== 200) continue;
+      const state = s.info.vm_state;
+      const label = stateLabel(state);
+      if (trace.states[trace.states.length - 1] !== label && trace.states.length < 12) trace.states.push(label);
+      const next = { ...info, ...s.info };
+      if (vmRunning(state)) return done(next, false);
+      if (vmConnectFirst(state) && this.env.now() - lastTry >= VM_WAKE_TRY_GAP_MS) {
+        lastTry = this.env.now();
+        trace.tries++;
+        try {
+          await this.open(next, endpoint, vmId);
+          return done(next, true);
+        } catch (err) {
+          this.close();
+          const step = err instanceof GatewayError ? err.detail.step : undefined;
+          if (step !== "socket" && step !== "handshake") throw err;
+        }
+      }
     }
-    throw new GatewayError("Máy chạy Muse của tài khoản chưa thức dậy", "connect_failed", { step: "wake" });
+    trace.ms = this.env.now() - t0;
+    throw new GatewayError("Máy chạy Muse của tài khoản chưa thức dậy", "connect_failed", { step: "wake", wake: trace });
   }
 
-  private async connectOnce(forceWake: boolean): Promise<{ vmState: string | null; woke: boolean }> {
+  /** `allowWake` false (the background watch): a sleeping machine is left asleep and the connect fails as step `asleep`. */
+  private async connectOnce(forceWake: boolean, allowWake = true): Promise<Connected> {
     this.close();
-    const H = { "content-type": "application/json", "x-app-id": APP_ID };
     const s = await this.readSession();
+    // No HTTP answer at all: the account's network path (its proxy) is down — not a Muse decision about the session
+    // (live 11/11: every request through the dead proxies came back empty and read as "no machine yet").
+    if (s.status === 0) throw new GatewayError(MUSE_UNREACHABLE, "connect_failed", { step: "network", status: 0 });
     let info = s.info;
+    // Muse shows "Muse is disconnected — submit a ticket to reconnect" and reports the account's machine DISABLED;
+    // waking never brings it back (VPS-2, 09/11), so fail at once with a signal the account state can carry.
+    if (vmDisabled(info.vm_state)) throw new GatewayError(MUSE_DISCONNECTED, "connect_failed", { step: "disabled", status: s.status });
     const endpoint = String(info.endpoint_url ?? info.endpointUrl ?? "");
     if (!endpoint) throw new GatewayError("Muse chưa cấp máy chạy cho phiên này", "connect_failed", { step: "session", status: s.status });
     let vm = String(info.vm_id ?? info.vmId ?? "");
@@ -197,12 +301,36 @@ export class GatewayClient {
       throw new GatewayError("Địa chỉ máy chạy Muse không hợp lệ", "protocol_mismatch", { step: "session" });
     }
     if (!vm && host.endsWith(".metaaivm.com")) vm = host.split(".")[0];
-    let woke = false;
-    if (forceWake || (!vmRunning(info.vm_state) && !canTryUnknownVm(info, vm))) {
+    const vmState = (i: Record<string, unknown>) => (typeof i.vm_state === "string" ? i.vm_state : null);
+    if (forceWake || !vmConnectFirst(info.vm_state)) {
+      if (!allowWake) throw new GatewayError("Máy chạy Muse đang ngủ — không đánh thức chỉ để xem tin mới", "connect_failed", { step: "asleep", status: s.status });
       if (!vm) throw new GatewayError("Muse chưa cấp máy chạy cho phiên này", "connect_failed", { step: "session", status: s.status });
-      info = { ...info, ...(await this.wake(vm)) };
-      woke = true;
+      const wake: WakeTrace = { states: [stateLabel(info.vm_state)], ms: 0, tries: 0 };
+      const w = await this.wakeAndWait(vm, info, endpoint, wake);
+      info = w.info;
+      if (!w.opened) await this.open(info, endpoint, vm);
+      return { vmState: vmState(info), woke: true, wake };
     }
+    // UNKNOWN is what Muse answers for a machine that is up — and for one that is asleep. The wake goes along without
+    // being waited for: a machine that is up is not slowed, one that sleeps starts waking now instead of after a
+    // socket that could never open. The background watch (allowWake false) wakes nothing.
+    const unsure = allowWake && !!vm && !vmRunning(info.vm_state);
+    if (unsure) {
+      this.earlyWakeAt = this.env.now();
+      void this.sendWake(vm, 0);
+    }
+    const t0 = this.env.now();
+    await this.open(info, endpoint, vm, unsure ? VM_UNSURE_SOCKET_MS : SOCKET_OPEN_MS);
+    const took = this.env.now() - t0;
+    // The first socket opened, but slowly: the machine was waking. Without a trace the log would show nothing here.
+    if (unsure && took >= VM_SLOW_OPEN_MS) return { vmState: vmState(info), woke: true, wake: { states: [stateLabel(info.vm_state)], ms: took, tries: 0 } };
+    return { vmState: vmState(info), woke: false };
+  }
+
+  /** Token → notary token → WebSocket → Noise XX for a machine that is expected to be up. */
+  private async open(info: Record<string, unknown>, endpoint: string, vm: string, socketMs = SOCKET_OPEN_MS): Promise<void> {
+    void info;
+    const H = { "content-type": "application/json", "x-app-id": APP_ID };
     const tr = await this.env.fetch("/api/hatch/token", { method: "POST", headers: H, body: JSON.stringify({ vmAddress: endpoint, vmName: vm }) }).catch(() => null);
     const tokenBody = await tr?.json().catch(() => null);
     this.recordHttp("token", tr?.status ?? null, tokenBody);
@@ -227,7 +355,7 @@ export class GatewayClient {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     await new Promise<void>((res, rej) => {
-      const t = this.env.setTimeout(() => rej(new GatewayError("Hết thời gian mở kết nối", "connect_failed", { step: "socket" })), 30_000);
+      const t = this.env.setTimeout(() => rej(new GatewayError("Hết thời gian mở kết nối", "connect_failed", { step: "socket" })), socketMs);
       ws.onopen = () => {
         this.env.clearTimeout(t);
         res();
@@ -282,7 +410,6 @@ export class GatewayClient {
     }
     this.openedAt = this.env.now();
     this.closed = null;
-    return { vmState: typeof info.vm_state === "string" ? info.vm_state : null, woke };
   }
 
   close(): void {
@@ -435,7 +562,7 @@ export class GatewayClient {
   }
 
   /** Opens one request stream (HTTP over the tunnel). Resolves once the request is handed to the socket. */
-  async request(method: string, path: string, body: unknown, kind: "plain" | "ndjson" = "plain", limit = 64 * 1024 * 1024): Promise<number> {
+  async request(method: string, path: string, body: unknown, kind: "plain" | "ndjson" = "plain", limit = 64 * 1024 * 1024, service: MuseService = SERVICE.daemon): Promise<number> {
     if (!this.isOpen()) throw new GatewayError("Kết nối đã đóng", "stream_lost");
     const id = this.nextStream++;
     const hdrs: [string, string][] = [["x-app-id", APP_ID], ["accept-encoding", "identity"]];
@@ -446,7 +573,7 @@ export class GatewayClient {
     if (b.length) app = concat(app, fieldBytes(4, b));
     app = concat(app, fieldVarint(5, 1));
     this.streams.set(id, { id, kind, status: null, headers: [], body: [], bytes: 0, done: false, reset: null, buf: "", last: null, t0: this.env.now(), tEnd: null, limit, waiters: [] });
-    await this.enqueue(concat(fieldVarint(1, 0), fieldBytes(2, concat(fieldVarint(1, id), fieldBytes(2, app)))));
+    await this.enqueue(concat(fieldVarint(1, service), fieldBytes(2, concat(fieldVarint(1, id), fieldBytes(2, app)))));
     return id;
   }
 
@@ -477,8 +604,8 @@ export class GatewayClient {
     return st ? { status: st.status, done: st.done, reset: st.reset, last: st.last, tEnd: st.tEnd } : null;
   }
 
-  async json(method: string, path: string, body: unknown, ms = 30_000): Promise<{ status: number | null; data: unknown; reset: { code: number; reason: string } | null }> {
-    const id = await this.request(method, path, body);
+  async json(method: string, path: string, body: unknown, ms = 30_000, service: MuseService = SERVICE.daemon): Promise<{ status: number | null; data: unknown; reset: { code: number; reason: string } | null }> {
+    const id = await this.request(method, path, body, "plain", 64 * 1024 * 1024, service);
     const st = await this.wait(id, ms, true);
     this.forget(id);
     if (!st || !st.done) return { status: null, data: null, reset: { code: -3, reason: "timeout" } };

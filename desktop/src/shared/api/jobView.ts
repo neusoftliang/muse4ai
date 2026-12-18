@@ -1,3 +1,4 @@
+import { publicMuseText } from "../museChoices";
 import { tl, type Locale } from "../i18n";
 import { ERROR_LABEL, JOB_LABEL, TERMINAL } from "../jobMachine";
 import type { Asset, ChainPlan, ChainStatus, ExtendMode, Job, JobState } from "../types";
@@ -89,7 +90,7 @@ export interface ApiJob {
   /** Build 2.0 — app handle of the Muse conversation (chat turns; Muse videos via their output). */
   conversation_id: string | null;
   /** Build 2.0 R83 — chat only: Muse's answer verbatim (≤ 1 MiB; the full text is an output .md when cut). */
-  result: { text: string; text_truncated: boolean } | null;
+  result: { text: string; text_truncated: boolean; choices: import("../museChoices").MuseChoice[] } | null;
   /** e.g. `outputs_truncated` (more than 20 files or 2 GiB in one turn, R83(c)). */
   warnings: string[];
 }
@@ -134,7 +135,7 @@ export function toApiJob(
     outputs: assets.map((a) => toApiOutput(a, link, conversationOf)),
     path: j.site === "muse" ? (j.execPath ?? null) : null,
     conversation_id: j.conversationId ?? assets.map((a) => (a.site === "muse" && a.kind === "video" ? conversationOf(a) : null)).find((c) => !!c) ?? null,
-    result: j.kind === "chat" && j.state === "completed" ? { text: j.resultText ?? "", text_truncated: !!j.resultTextTruncated } : null,
+    result: ((j.kind === "chat" || !!j.choices?.length) && j.state === "completed") || (j.resultText != null && ["needs_review", "failed"].includes(j.state)) ? { text: publicMuseText(j.resultText ?? ""), text_truncated: !!j.resultTextTruncated, choices: j.choices ?? [] } : null,
     warnings: j.outputsTruncated ? ["outputs_truncated"] : [],
   };
 }

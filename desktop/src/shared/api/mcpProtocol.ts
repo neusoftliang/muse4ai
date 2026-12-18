@@ -1,6 +1,9 @@
 import { BRAND } from "../brand";
 import { REF_MAX_PER_JOB } from "../constants";
 import { API_LIST_MAX, API_WAIT_MAX_S, MCP_LEGACY_VERSIONS, MCP_MODERN_VERSIONS } from "./constants";
+import { scopeAllows } from "./scope";
+import { STAFF_TOOL_NAMES, STAFF_TOOLS } from "./staffTools";
+import type { ApiScope } from "../types";
 
 // MCP Streamable HTTP, two eras (spec §4.8, research-api §3):
 //  - modern (2026-07-28): stateless, `_meta` + MCP-Protocol-Version/Mcp-Method/Mcp-Name headers on every request, `server/discover`;
@@ -23,6 +26,13 @@ export const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
 export const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 
 export const ALL_VERSIONS: string[] = [...MCP_MODERN_VERSIONS, ...MCP_LEGACY_VERSIONS];
+
+// The 2026-07-28 revision makes `ttlMs` + `cacheScope` required on discover, list and read results (SEP-2549); a client
+// built on @modelcontextprotocol/client 2.x refuses a result without them and drops the server (public issue #10).
+/** The same for every caller until the app is updated: discover, the resource list, the guide text. */
+export const MCP_CACHE_SHARED = { ttlMs: 3_600_000, cacheScope: "public" } as const;
+/** Depends on the credential (the tool list follows the key's scope): never reused across callers, re-read after 5 minutes. */
+export const MCP_CACHE_PER_CALLER = { ttlMs: 300_000, cacheScope: "private" } as const;
 
 export const isModernVersion = (v: string | null | undefined) => !!v && (MCP_MODERN_VERSIONS as readonly string[]).includes(v);
 export const isLegacyVersion = (v: string | null | undefined) => !!v && (MCP_LEGACY_VERSIONS as readonly string[]).includes(v);
@@ -57,7 +67,12 @@ export interface ToolDef {
   outputSchema?: Record<string, unknown>;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean; title?: string };
   write: boolean;
+  /** Build 4.0 AC-API-02 — the least permission that may call it; absent = `generate` for a writing tool, else `read`. */
+  scope?: ApiScope;
 }
+
+/** The permission a tool needs. */
+export const toolScope = (t: Pick<ToolDef, "write" | "scope">): ApiScope => t.scope ?? (t.write ? "generate" : "read");
 
 const jobOutput = {
   type: "object",
@@ -230,12 +245,26 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     write: false,
   },
+  // Build 4.0 §2.6 — employees and their tasks (definitions in staffTools.ts).
+  ...STAFF_TOOLS.map((t): ToolDef => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations, write: t.scope !== "read", scope: t.scope })),
+  {
+    // Build 4.1 AC-CLN-08.
+    name: "muse_delete_output",
+    title: "Delete one of my outputs",
+    description:
+      "Move one output file of one of YOUR finished jobs to the PC's trash (Recycle Bin), so it leaves the user's Library; the user can still restore it from the trash. Use it to discard results you do not want to keep. The job itself stays in the queue history and then shows that output with available=false. Not possible while the job is unfinished or while an extend chain that uses the file is still running. Calling it again for the same file is safe (already_trashed=true).",
+    inputSchema: { type: "object", properties: { asset_id: { type: "string", description: "outputs[].asset_id of one of your jobs or extend steps." } }, required: ["asset_id"], additionalProperties: false },
+    outputSchema: { type: "object", properties: { asset_id: { type: "string" }, job_id: { type: "string" }, trashed: { type: "boolean" }, already_trashed: { type: "boolean" } } },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    write: true,
+  },
 ];
 
 /** Tool list as sent to a client of `version` (older revisions do not know title/outputSchema). */
-export function toolsFor(version: string, canWrite: boolean): Record<string, unknown>[] {
+export function toolsFor(version: string, scope: ApiScope, staff = true): Record<string, unknown>[] {
   const structured = supportsStructured(version);
-  return TOOLS.filter((t) => canWrite || !t.write).map((t) => {
+  // AC-API-02 — a key is shown only the tools it may call; `staff` false = this app runs without employees.
+  return TOOLS.filter((t) => scopeAllows(scope, toolScope(t)) && (staff || !STAFF_TOOL_NAMES.has(t.name))).map((t) => {
     const o: Record<string, unknown> = { name: t.name, description: t.description, inputSchema: t.inputSchema };
     if (structured) {
       o.title = t.title;
@@ -259,6 +288,7 @@ export const SERVER_INSTRUCTIONS = [
   "Never resubmit a job that is running or needs_review. Retry a failed job only if error.code is PRE_SUBMIT_TRANSIENT or PROXY_FAILED, or once after a few minutes for PROVIDER_ERROR.",
   "Longer video: check the muse.video.extend capability in muse_status, call muse_extend_video with the video's asset_id or its Muse conversation_id (keep outputs[].conversation_id), then muse_get_extend until the chain stops; length per step is not guaranteed.",
   "Questions, research and files: muse_chat returns Muse's answer verbatim plus any files and a conversation_id to continue; the app does not verify content, and jobs on one account share its Muse memory.",
+  "Muse employees (persistent identities with their own memory and skills): employee_list, then task_create with the employee's handle and a unique request_id, then task_wait until done, failed or cancelled; one employee runs many tasks at once. Never rerun a failed task without asking.",
   "Every generation uses the user's Muse usage limit, so do not loop generations. Full guide: resource muse4ai://guide.",
 ].join(" ");
 

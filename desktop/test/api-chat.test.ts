@@ -87,6 +87,42 @@ describe("AC-AGT-02 — POST /v1/references for documents", () => {
 });
 
 describe("AC-AGT-03/04 — results and conversations", () => {
+  it("H53-04: a succeeded video keeps its file plus options and its owner's conversation", async () => {
+    await setup({ gw: () => ({ reply: () => ({ text: "Here is your video. Choose a next step.", choices: [{ options: ["Extend", "Keep this version"] }], files: [{ name: "clip.mp4", mime: "video/mp4", bytes: fixtureMedia("video", 0) }] }) }) });
+    const first = await rig!.req("POST", "/v1/jobs", { token: rig!.gen, json: { kind: "video", prompt: "Animate", account: "Mây" } });
+    const done = await untilJob(first.json.jobs[0].id, rig!.gen);
+    expect(done.json).toMatchObject({ status: "succeeded", result: { text: "Here is your video. Choose a next step.", choices: [{ options: ["Extend", "Keep this version"] }] } });
+    expect(done.json.outputs).toHaveLength(1); expect(done.json.outputs[0].kind).toBe("video"); expect(done.json.conversation_id).toMatch(/^mc_/);
+  });
+
+  it("H53-04: a video question is reviewable, preserves the exact reply and continues in its owner's same conversation", async () => {
+    const question = "Choose Gentle spin, Camera push-in, or Still image.\n[[hatch_widget:widget-1234]]";
+    const [may] = await setup({ gw: () => ({ reply: (_prompt, _items, turn) => ({ text: turn === 0 ? question : "Selected: Gentle spin", choices: turn === 0 ? [{ options: ["Gentle spin", "Camera push-in", "Still image"] }] : [] }) }) });
+    const first = await rig!.req("POST", "/v1/jobs", { token: rig!.gen, json: { kind: "video", prompt: "Animate this scene", account: "Mây" } });
+    expect(first.status).toBe(202);
+    const id = first.json.jobs[0].id as string;
+    const review = await untilJob(id, rig!.gen);
+    expect(review.json).toMatchObject({ state: "needs_review", needs_human: true, outputs: [], result: { text: question.split("\n")[0], text_truncated: false } });
+    expect(review.json.result.choices).toEqual([{ options: ["Gentle spin", "Camera push-in", "Still image"] }]);
+    expect(review.json.conversation_id).toMatch(/^mc_/);
+    const mcp = await mcpPost(rig!, { jsonrpc: "2.0", id: 5304, method: "tools/call", params: { name: "muse_get_job", arguments: { job_id: id } } }, { token: rig!.gen, headers: { "mcp-protocol-version": "2025-11-25" } });
+    expect(mcp.json.result.content[0].text).toContain(question.split("\n")[0]);
+    expect(mcp.json.result.content[0].text).not.toContain("widget-1234");
+    expect(mcp.json.result.content[0].text).toContain("Muse options:");
+    expect(mcp.json.result.content[0].text).toContain(`conversation_id=${review.json.conversation_id}`);
+    const other = rig!.api.createKey("Other agent", "generate");
+    const denied = await rig!.req("POST", "/v1/jobs", { token: other.token, json: { kind: "chat", prompt: "Gentle spin", conversation_id: review.json.conversation_id } });
+    expect(denied.status).toBe(404);
+    const follow = await rig!.req("POST", "/v1/jobs", { token: rig!.gen, json: { kind: "chat", prompt: "Gentle spin", conversation_id: review.json.conversation_id } });
+    expect(follow.status).toBe(202);
+    const done = await untilJob(follow.json.jobs[0].id, rig!.gen);
+    expect(done.json).toMatchObject({ state: "completed", conversation_id: review.json.conversation_id, result: { text: "Selected: Gentle spin" } });
+    const sends = h.gwCfg(may).sent!;
+    expect(sends).toHaveLength(2);
+    expect(sends[1].sessionId).toBe(sends[0].sessionId);
+    expect(JSON.stringify(review.json)).not.toContain(sends[0].sessionId);
+  });
+
   it("a finished chat shows result.text, outputs with filename and a working signed link, path, account, conversation_id; no Muse id", async () => {
     await setup({
       gw: () => ({ reply: () => ({ text: "Đây là bảng", files: [{ name: "bang.csv", mime: "text/csv", bytes: new TextEncoder().encode("a,b\n1,2\n") }, { name: "ghi-chu.txt", mime: "text/plain", bytes: new TextEncoder().encode("ok") }] }) }),

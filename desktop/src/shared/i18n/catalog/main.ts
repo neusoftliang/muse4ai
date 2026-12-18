@@ -120,6 +120,9 @@ export default {
   // main/coordinator.ts
   "Phiên Vibes đã đổi tài khoản — chờ anh chọn": "The Vibes session switched accounts — waiting for your choice",
   "Tài khoản sở hữu video nguồn đã bị xoá": "The account that owns the source video has been deleted",
+  "Tài khoản của lượt hỏi đáp này đã bị xoá": "The account of this chat turn has been deleted",
+  "Lượt này thuộc một việc của nhân viên — hãy bấm “Chạy lại” ở việc đó": "This turn belongs to an employee's task — use “Re-run” on that task",
+  "Lượt này thuộc một việc của nhân viên nên chỉ chạy trên tài khoản của nhân viên đó": "This turn belongs to an employee's task, so it runs only on that employee's account",
   "{alias} chuyển sang chạy giao diện": "{alias} switched to UI control",
   "kênh trực tiếp lỗi": "direct channel error",
   "Kênh trực tiếp Muse không tương thích": "The Muse direct channel is incompatible",
@@ -284,6 +287,13 @@ export default {
   "Tài khoản đang bận — thử lại khi rảnh": "The account is busy — try again when it is idle",
   "Tài khoản đang làm việc": "The account is working",
   "Vibes đang tắt cho tài khoản này — bật lại trong ⋯": "Vibes is disabled for this account — enable it in ⋯",
+  "Không mở được {site}": "Could not open {site}",
+  "Trang đăng nhập chưa tải được.": "The sign-in page could not be loaded.",
+  "Kiểm tra hoặc đổi proxy trong Muse4AI, rồi bấm Đăng nhập lại. App không tự bỏ proxy để đi mạng trực tiếp.": "Check or change the proxy in Muse4AI, then click Sign in again. The app never bypasses the proxy for a direct connection.",
+  "Thử mở lại {site}": "Try opening {site} again",
+  "Nếu trang vẫn lỗi, quay lại Muse4AI để kiểm tra kho proxy.": "If the page still fails, return to Muse4AI to check the proxy pool.",
+  "Không kết nối được qua proxy. Kiểm tra hoặc chọn proxy khác rồi thử lại.": "Could not connect through the proxy. Check it or choose another proxy, then try again.",
+  "Không mở được trang đăng nhập Muse. Kiểm tra mạng rồi thử lại.": "Could not open the Muse sign-in page. Check the network and try again.",
   "Bước đăng nhập Muse đã dừng sau 15 phút": "Muse sign-in stopped after 15 minutes",
   "Bước đăng nhập Vibes đã dừng sau 15 phút": "Vibes sign-in stopped after 15 minutes",
   "Tài khoản đang chạy một lượt Vibes — chờ xong rồi tắt": "The account is running a Vibes job — wait for it to finish before disabling",
@@ -312,6 +322,7 @@ export default {
   "Muse từ chối lượt gửi (HTTP {status})": "Muse rejected the submission (HTTP {status})",
   "Muse từ chối lượt gửi: {msg}": "Muse rejected the submission: {msg}",
   "Tệp đính kèm không còn trên máy": "The attachment is no longer on this computer",
+  "Muse đã tạo video nhưng trang chưa tải được tệp video": "Muse made the video, but the page has not loaded the video file",
   "Ảnh lớn hơn mức kênh trực tiếp gửi được": "The image exceeds the direct channel’s upload limit",
   "Hội thoại có tin khác với lời nhắn đã gửi — cần anh xem": "The conversation contains a message that differs from the one sent — needs review",
   "Chưa xác minh được Muse đã nhận lượt này — kênh trực tiếp lỗi": "Could not verify that Muse received this job — direct channel failed",
@@ -389,4 +400,6 @@ export default {
   // main/probe.ts
   "quá thời gian giải mã": "decoding timed out",
   "video lỗi giải mã": "video decoding failed",
+  // main/vault.ts — Build 4.0 AC-LNX-03
+  "Không mở được bí mật đã lưu: kho khoá của máy không sẵn sàng trong phiên này, hoặc dữ liệu thuộc tài khoản máy khác": "Could not open a saved secret: this computer's key store is not available in this session, or the data belongs to another user account",
 } satisfies Catalog;

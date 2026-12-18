@@ -74,7 +74,7 @@ export function withTerms(tokens: Inline[], locale: Locale, seen: Set<string>): 
       let best: { at: number; len: number; id: string } | undefined;
       for (const g of GLOSSARY) {
         if (seen.has(g.id)) continue;
-        for (const word of g.match[locale]) {
+        for (const word of g.match[locale] ?? g.match.en) {
           // Not inside paths, file names, keys or URLs: "~/.cursor/mcp.json" has no term.
           const re = new RegExp(`(^|[^\\p{L}\\p{N}_/\\\\.~\\-])(${escapeRe(word)})(?=$|[^\\p{L}\\p{N}_/\\\\\\-]|\\.(?![\\p{L}\\p{N}]))`, "iu");
           const m = re.exec(rest);

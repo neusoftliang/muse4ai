@@ -6,7 +6,7 @@ import { t } from "@shared/i18n";
 
 /** Maker signature. A name, so it reads the same in both UI languages (R123). */
 export const MAKER_NAME = "Andrew Babo";
-export const MAKER_SIGNATURE = `Made by ${MAKER_NAME}`;
+export const makerSignature = (): string => t("Made by {name}", { name: MAKER_NAME });
 
 /**
  * R123 — quiet credit at the foot of the sidebar: the small AB logo plus "Made by Andrew Babo".
@@ -18,8 +18,8 @@ export function SidebarCredit({ collapsed }: { collapsed: boolean }) {
       type="button"
       data-maker-credit
       onClick={() => navigate("/settings/about")}
-      title={collapsed ? MAKER_SIGNATURE : undefined}
-      aria-label={`${MAKER_SIGNATURE} · ${t("Giới thiệu")}`}
+      title={collapsed ? makerSignature() : undefined}
+      aria-label={`${makerSignature()} · ${t("Giới thiệu")}`}
       className={cx(
         "group no-drag flex items-center rounded-[12px] text-ink-3 opacity-80 transition-[opacity,background-color] duration-200 hover:bg-surface/60 hover:opacity-100",
         collapsed ? "mx-auto mb-3 size-10 justify-center" : "mx-4 mb-4 gap-2.5 px-2 py-1.5",
@@ -28,7 +28,7 @@ export function SidebarCredit({ collapsed }: { collapsed: boolean }) {
       <img src={logoMark} alt="" aria-hidden draggable={false} className={cx("w-auto shrink-0 select-none", collapsed ? "h-[18px]" : "h-4")} />
       {!collapsed && (
         <span className="truncate text-xs leading-none tracking-[0.01em]">
-          Made by <span className="font-medium text-ink-2 transition-colors group-hover:text-brand">{MAKER_NAME}</span>
+          {t("Made by {name}", { name: "" }).trim()} <span className="font-medium text-ink-2 transition-colors group-hover:text-brand">{MAKER_NAME}</span>
         </span>
       )}
     </button>

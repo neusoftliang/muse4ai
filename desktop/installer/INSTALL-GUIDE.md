@@ -21,7 +21,7 @@ Test build for Windows 10/11 and Windows Server 2016 or later, 64-bit. Not code-
 
 If you see “The package does not match its checksums”: the ZIP is damaged or was modified — download it again and do not continue.
 
-**Or use the EXE installer** `Muse4AI-<version>-Setup-win-x64.exe`: double-click, pick a language (English / Tiếng Việt), click Next. It runs the same PowerShell process as above. The language you pick becomes the app's first language if the app has never had one; change it any time at the bottom of the sidebar or in Settings › General. The app's default is English.
+**Or use the EXE installer** `Muse4AI-<version>-Setup-win-x64.exe`: double-click, pick a language (English / Tiếng Việt / 简体中文 / 日本語), click Next. It runs the same PowerShell process as above. The language you pick becomes the app's first language if the app has never had one; change it any time at the bottom of the sidebar or in Settings › General. The app's default is English.
 
 Installer messages follow `-Lang en` or `-Lang vi`; without it they use the app's language, else English.
 
@@ -82,6 +82,23 @@ The API is **off by default**. Turn it on in Settings › **API & agent**:
    - **A domain pointing at this machine** (card below): direct HTTPS calls to the machine at a fixed address. Create an **A** record pointing the domain at the machine's public IP (the app shows it); the machine must accept ports **80 and 443** from the Internet. With **App runs HTTPS**, the app downloads Caddy (~18 MB, SHA-256 checked) and obtains and renews a Let's Encrypt certificate. If you already run IIS/nginx/Caddy, choose **Existing HTTPS proxy** and paste the configuration the app provides. The app does **not** change DNS or the firewall — four checks (DNS, ports, certificate, test call) tell you what is missing; the firewall command (if needed) has a copy button, run it in an admin PowerShell.
    - While the domain is being set up, keep using the tunnel. Agents should keep both addresses: if one route fails, resend through the other with the **same Idempotency-Key** — the app returns the original job instead of creating a duplicate.
 4. The **Connect an agent** card has ready-made snippets for Claude Code, Cursor, VS Code, Claude Desktop, Codex CLI, Gemini CLI, Python, OpenAI, n8n and curl using the address you choose (default: the domain if online, then the tunnel); full documentation at `/v1/openapi.json`. Error `detail` text follows the agent's `Accept-Language` (`en`/`vi`), else the app's language.
+
+### The `muse4ai` command (terminal and scripts)
+
+The installer also sets up `muse4ai`, a command line for the same API — nothing else to install. Open a **new** terminal after installing:
+
+```
+muse4ai login --url http://127.0.0.1:47821
+muse4ai status
+muse4ai employees
+muse4ai assign <employee> "Write a three-act outline" --wait
+muse4ai --help
+```
+
+- `login` asks for a key (create one in Settings › **API & agents**), checks it and saves it for your Windows user only; the key is never shown. `MUSE4AI_KEY` and `MUSE4AI_URL` in the environment win over the saved file.
+- Every command accepts `--json`. Exit codes: 0 done · 1 wrong use · 2 the app could not be reached or failed · 3 the task failed or was cancelled · 4 still going when `--timeout` ran out.
+- The standard install adds `%LOCALAPPDATA%\Programs\Muse4AI\bin` to your user PATH (add `-NoPath` to `install.ps1` to skip that). An install in another folder never touches PATH: run `<install folder>\bin\muse4ai.cmd`. Uninstalling removes the entry.
+- On another machine with Node.js 20 or newer (Windows, Linux, macOS): copy `muse4ai.mjs` from `<install folder>\app-<version>\resources\cli` and run `node muse4ai.mjs …` with the tunnel or domain address.
 
 Anyone with a key can use your Muse quota. Turning the API off or quitting the app stops sharing immediately (both the tunnel and the domain's HTTPS); revoking a key takes effect from the next call. Agent jobs share the queue, are labelled “API · key name” and follow the app's rules (no automatic resend when unsure Muse received a job, stop when Muse reports quota/verification).
 

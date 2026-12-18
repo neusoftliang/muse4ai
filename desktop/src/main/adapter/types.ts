@@ -89,8 +89,16 @@ export class AbortedError extends Error {
   }
 }
 
+export type ResumeLoginResult = "in" | "needs_user" | "no_offer";
+
 export interface MuseAdapter {
   checkSession(signal?: AbortSignal): Promise<void>;
+  /**
+   * Muse signed the account out but still remembers it: press “Log in” on that remembered account, once. `in` = the
+   * chat is back; `needs_user` = Muse asks for a password, a code or anything else only the user can give;
+   * `no_offer` = no single remembered account is shown, nothing was pressed. Never types anything.
+   */
+  resumeLogin?(signal?: AbortSignal): Promise<ResumeLoginResult>;
   probeCapabilities(): Promise<Partial<Record<CapabilityKey, boolean>>>;
   submit(spec: SubmitSpec, hooks: SubmitHooks): Promise<SubmitResult>;
   observe(remoteRef: string | null, kind: JobKind, hooks: ObserveHooks): Promise<ObserveResult>;

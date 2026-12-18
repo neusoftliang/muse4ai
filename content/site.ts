@@ -32,6 +32,192 @@ export const AUTHOR: Author = {
 
 /** Newest first. `url = null` keeps the download page in "private beta" mode. */
 export const RELEASES: Release[] = [
+{
+  "version": "2.1.1-beta.3",
+  "date": "2026-12-18",
+  "bytes": 176265535,
+  "sha256": "6536C9A36A402CA13D631B0F22BB0862FCFEF9AFCE518FACED963357951BBD06",
+  "url": "/__l5e/assets-v1/186b4959-5c2d-43ea-8412-521cec3297ed/muse4ai-setup-win-x64.exe",
+  "linux": {
+    "url": "/__l5e/assets-v1/525ae040-bd6a-493f-b159-842d2b6ef4a3/muse4ai-linux-x64.tar.gz",
+    "bytes": 139577638,
+    "sha256": "3b7dfb75066963c10f3886cc49157e1b58e873f0025c3dfdf842ab7f96156e31"
+  },
+  "notes": [
+    {
+      "en": "Thanks to samniu for PR #30: Settings → API & agent refreshes when an agent requests connection, showing the confirmation code without reopening the page.",
+      "vi": "Cảm ơn samniu với PR #30: Cài đặt → API & agent tự làm mới khi agent xin kết nối, hiện mã xác nhận mà không cần mở lại trang.",
+      "zh": "感谢 samniu 的 PR #30：代理请求连接时，“设置 → API 与代理”会自动刷新，无需重新打开页面即可显示确认码。",
+      "ja": "PR #30を提供してくれたsamniuに感謝します。エージェントが接続を要求すると「設定 → APIとエージェント」が更新され、ページを開き直さずに確認コードが表示されます。"
+    },
+    {
+      "en": "Unanswered connection requests disappear when their ten-minute lifetime expires; the connected-app list also refreshes when a connection is closed for token reuse. Includes all beta.2 Muse follow-up and remembered-login fixes.",
+      "vi": "Yêu cầu kết nối chưa trả lời tự biến mất khi hết hạn mười phút; danh sách ứng dụng cũng cập nhật khi kết nối bị đóng do token dùng lại. Giữ mọi sửa Muse hỏi lại và đăng nhập đã nhớ của beta.2.",
+      "zh": "未答复的连接请求在十分钟有效期结束后自动消失；因令牌重复使用而关闭连接时，已连接应用列表也会刷新。包含 beta.2 的 Muse 后续回复和记忆账号登录修复。",
+      "ja": "未回答の接続要求は10分の有効期間後に消えます。トークンの再利用で接続が閉じられた際も接続済みアプリ一覧を更新します。beta.2のMuse追加返信と記憶済みログインの修正も含みます。"
+    },
+    {
+      "en": "Unsigned Windows EXE/ZIP and experimental Linux x64 archive. No macOS package or CLI expansion in this release; separate community contributions remain under review when submitted.",
+      "vi": "EXE/ZIP Windows chưa ký số và gói Linux x64 thử nghiệm. Bản này chưa có gói Mac hay mở rộng CLI; đóng góp cộng đồng riêng sẽ được kiểm khi gửi PR.",
+      "zh": "提供未签名的 Windows EXE/ZIP 和实验性 Linux x64 压缩包。本版本没有 macOS 安装包或 CLI 扩展；其他社区贡献将在提交 PR 后审查。",
+      "ja": "未署名のWindows EXE/ZIPと実験的なLinux x64アーカイブを提供します。この版にMac用パッケージやCLI機能拡張はありません。別のコミュニティ貢献はPR提出後に確認します。"
+    }
+  ]
+},
+{
+  "version": "2.1.1-beta.2",
+  "date": "2026-12-17",
+  "bytes": 176261851,
+  "sha256": "160539A1541E085710B98D81B7B192974BEAB0971422771DA8CDE04CDF08A117",
+  "url": "/__l5e/assets-v1/ec7b1e7e-2b9d-49f2-bb87-2676a8f6fc92/muse4ai-setup-win-x64.exe",
+  "linux": {
+    "url": "/__l5e/assets-v1/367c4e20-56b7-43b2-a328-9a3bd74a02f8/muse4ai-linux-x64.tar.gz",
+    "bytes": 139572809,
+    "sha256": "8545bb3c5a8f065fb09a075dc20e1c893f5898ee74fa76243e2aa364bc729e3d"
+  },
+  "notes": [
+    {
+      "en": "Muse option widgets are returned as verified labels to the app and API/MCP agents. Choose a label or send your own answer in the same conversation. Media replies keep their text and choices even when no file was returned; this does not guarantee a video when Muse reports provider or region limits.",
+      "vi": "Nút lựa chọn Muse được trả thành nhãn có kiểm tra cho app và agent API/MCP. Chọn nhãn hoặc gửi câu trả lời riêng trong cùng hội thoại. Việc ảnh/video giữ lời trả lời và lựa chọn ngay cả khi chưa có tệp; không bảo đảm tạo video khi Muse báo giới hạn nhà cung cấp hoặc vùng.",
+      "zh": "Muse 选项以经过验证的标签返回给应用及 API/MCP 代理。可选择标签或在同一对话中发送自己的回答。即使未返回文件，媒体任务也保留文本和选项；Muse 报告供应商或地区限制时，不保证生成视频。",
+      "ja": "Museの選択肢を検証済みラベルとしてアプリとAPI/MCPエージェントに返します。ラベルまたは自分の回答を同じ会話に送れます。ファイルが返らなくてもメディアタスクの文章と選択肢を保持します。提供元や地域の制限がある場合、動画生成は保証しません。"
+    },
+    {
+      "en": "Per-task automatic follow-up is off by default. Opt in to let Muse choose within the original request, at most six additional turns in the same conversation. The counter survives restarting. Real Muse verification completed a two-turn lighting choice; six-turn limits, cancellation and restart were tested separately. Plain-text questions without structured options still need a person or external agent to reply.",
+      "vi": "Tự quyết theo từng việc mặc định tắt. Bật để Muse chọn trong phạm vi đề bài gốc, tối đa sáu lượt mới cùng hội thoại; bộ đếm giữ khi mở lại app. Muse thật đã hoàn tất việc chọn ánh sáng qua hai lượt; giới hạn sáu lượt, huỷ và khởi động lại đã kiểm riêng. Câu hỏi chỉ có chữ, không có lựa chọn có cấu trúc, vẫn cần người dùng hoặc agent ngoài trả lời.",
+      "zh": "每项任务的自动后续回复默认关闭。启用后，Muse 在原始请求范围内选择，同一对话最多增加六轮，重启后保留计数。真实 Muse 已完成两轮灯光选择；六轮上限、取消和重启另有测试。没有结构化选项的纯文本问题仍需用户或外部代理回答。",
+      "ja": "タスクごとの自動追加返信は初期状態でオフです。有効にすると元の依頼の範囲内でMuseが選び、同じ会話で最大6回追加返信します。再起動後も回数を保持します。実際のMuseで2往復の照明選択を確認しました。6回の上限、キャンセル、再起動は別途テスト済みです。構造化された選択肢のない文章だけの質問は、ユーザーまたは外部エージェントの返信が必要です。"
+    },
+    {
+      "en": "Includes the large-reference and remembered-login fixes from beta.1. Real Windows login recovery used one click and verified the session; passwords and verification remain user-controlled. Updated desktop dependencies passed the vulnerability audit. Unsigned Windows EXE/ZIP and experimental Linux x64 archive; no macOS package is announced.",
+      "vi": "Bao gồm sửa ảnh tham chiếu lớn và đăng nhập đã nhớ của beta.1. Kiểm thật Windows đã tự bấm một lần và xác minh phiên; mật khẩu và xác minh vẫn do người dùng xử lý. Phụ thuộc desktop đã cập nhật và qua kiểm lỗ hổng. EXE/ZIP Windows chưa ký số, Linux x64 thử nghiệm; chưa công bố bản Mac.",
+      "zh": "包含 beta.1 的大参考图和记忆账号登录修复。Windows 实测通过一次点击恢复登录并验证会话；密码和身份验证仍由用户处理。桌面依赖已更新并通过漏洞检查。提供未签名的 Windows EXE/ZIP 和实验性 Linux x64 压缩包；尚未发布 macOS 软件包。",
+      "ja": "beta.1の大きな参照画像と記憶済みログインの修正を含みます。Windows実測では1回のクリックでログインを復帰し、セッションを確認しました。パスワードと本人確認はユーザーが行います。デスクトップ依存関係を更新し、脆弱性検査を通過しました。未署名のWindows EXE/ZIPと実験的なLinux x64アーカイブを提供します。Mac版はまだ公開していません。"
+    }
+  ]
+},
+  {
+    version: "2.1.1-beta.1",
+    date: "2026-12-17",
+    bytes: 176250743,
+    sha256: "FBBED1C8CD6F0F356A170763C73641E680B3FA07C7DDFEB69FA24BB38D244338",
+    url: "/__l5e/assets-v1/d4fa1173-2a41-4384-bc21-312f8d0a4c12/muse4ai-setup-win-x64.exe",
+    linux: {
+      url: "/__l5e/assets-v1/207d2677-18b6-4ed4-92cd-099514e25d86/muse4ai-linux-x64.tar.gz",
+      bytes: 139559669,
+      sha256: "4fdfecf01f0ac2fc67e140f8a1b6863e31d3185bc60af119d732e266ee82a438",
+    },
+    notes: [
+      {
+        en: "Large PNG/JPEG references are resized to fit Muse's direct channel without changing the original file. Live Windows checks produced videos from 5 MB and 7.49 MB inputs. A video showing only its cover is no longer immediately rejected as an image; the page is reopened once before a bounded review handoff.",
+        vi: "Ảnh tham chiếu PNG/JPEG lớn được thu cho vừa kênh trực tiếp của Muse, không đổi tệp gốc. Kiểm thật trên Windows đã tạo video từ ảnh 5 MB và 7,49 MB. Video mới hiện ảnh bìa không còn bị kết luận ngay là ảnh; app mở lại trang một lần trước khi hết thời gian và chuyển Cần xem.",
+        zh: "较大的 PNG/JPEG 参考图会缩小以符合 Muse 直连通道的限制，原始文件保持不变。Windows 实测已从 5 MB 和 7.49 MB 的图片生成视频。仅显示封面的视频不会立即被判定为图片；应用会重新打开页面一次，超时后交由用户检查。",
+        ja: "大きなPNG/JPEG参照画像は、元のファイルを変更せずにMuseの直接接続に収まるよう縮小します。Windowsで5 MBと7.49 MBの画像から動画を生成できました。表紙だけ表示された動画を直ちに画像と判定せず、ページを一度開き直し、制限時間後は確認待ちにします。",
+      },
+      {
+        en: "After a session expires, the app attempts Log in once only when Muse offers one remembered account. Passwords, verification and account switching remain user-controlled. Two signed-out accounts correctly handed back to the user when no remembered-login offer was available; successful automatic recovery still needs live verification.",
+        vi: "Khi hết phiên, app thử Log in đúng một lần nếu Muse đưa ra một tài khoản đã nhớ. Mật khẩu, xác minh và đổi tài khoản vẫn do người dùng xử lý. Hai tài khoản hết phiên đã được trả lại cho người dùng đúng khi không có thẻ đăng nhập đã nhớ; trường hợp tự vào thành công còn cần kiểm thật.",
+        zh: "会话过期后，只有当 Muse 显示一个已记住的账号时，应用才会尝试登录一次。密码、验证和切换账号仍由用户处理。两个已退出登录的账号在没有可用登录卡片时正确交回用户处理；自动恢复成功的场景仍需实测。",
+        ja: "セッション切れ後、Museが記憶済みアカウントを一つ表示した場合に限り、ログインを一度試します。パスワード、本人確認、アカウント切り替えはユーザーが行います。記憶済みログインの提示がない二つのアカウントは正しくユーザーに引き継がれました。自動復帰に成功するケースは実環境での確認が必要です。",
+      },
+      {
+        en: "Unsigned Windows EXE and ZIP, plus experimental Linux x64 archive. Native Muse option buttons and per-task autonomous follow-up are not included in this release.",
+        vi: "Có EXE và ZIP Windows chưa ký số, cùng gói Linux x64 thử nghiệm. Bản này chưa có nút lựa chọn Muse và tự quyết theo từng việc.",
+        zh: "提供未签名的 Windows EXE、ZIP 和实验性 Linux x64 压缩包。本版本尚不包含 Muse 原生选项按钮和每项任务的自动后续回复。",
+        ja: "未署名のWindows EXEとZIP、実験的なLinux x64アーカイブを提供します。この版にはMuseの選択肢ボタンとタスク単位の自律的な追加返信は含まれていません。",
+      },
+    ],
+  },
+  {
+  "version": "2.1.0-beta.4",
+  "date": "2026-12-15",
+  "bytes": 176240355,
+  "sha256": "35DBEDEA0348BD9932027436D29D54DA0096B059BCD06FDCFD938A64D9B19C28",
+  "url": "/__l5e/assets-v1/f6d2bf11-62d6-4ebe-ac77-518e7770d8c8/muse4ai-setup-win-x64.exe",
+  "linux": {
+    "url": "/__l5e/assets-v1/cb477c49-5679-4c81-b2d2-26c4d3446cc5/muse4ai-linux-x64.tar.gz",
+    "bytes": 139543520,
+    "sha256": "2164ab0c7e3464a4c44f21c49ce06787cbcc87f290397975b1ca16ca66eaaf23"
+  },
+  "notes": [
+    {
+      "en": "Simplified Chinese and Japanese join English and Vietnamese across the app, website and built-in guide. Choose your language in setup or change it in Settings; updating keeps your saved language and local data.",
+      "vi": "Tiếng Trung giản thể và tiếng Nhật được thêm bên cạnh Anh và Việt trên app, website và hướng dẫn tích hợp. Chọn ngôn ngữ trong bộ cài hoặc đổi ở Cài đặt; cập nhật giữ lựa chọn đã lưu và dữ liệu trên máy.",
+      "zh": "应用、网站和内置指南新增简体中文和日语，保留英语与越南语。可在安装程序中选择语言，或在设置中更改；更新会保留已保存的语言和本地数据。",
+      "ja": "アプリ、ウェブサイト、内蔵ガイドに簡体字中国語と日本語を追加しました。英語とベトナム語も引き続き使えます。インストーラーまたは設定で言語を選択できます。更新時は保存した言語とローカルデータを保持します。"
+    },
+    {
+      "en": "The built-in Muse account browser sends the interface language to websites. External pages may still follow the language saved in your Muse account. Screenshots and sample films on the Chinese and Japanese pages currently use English.",
+      "vi": "Trình duyệt tài khoản Muse tích hợp gửi ngôn ngữ giao diện đến website. Trang ngoài vẫn có thể ưu tiên ngôn ngữ đã lưu trong tài khoản Muse. Ảnh hướng dẫn và phim minh hoạ trên trang Trung/Nhật tạm dùng bản tiếng Anh.",
+      "zh": "内置 Muse 账号浏览器会向网站发送界面语言。外部页面仍可能优先使用 Muse 账号中保存的语言。中文和日语页面目前使用英文截图与示例视频。",
+      "ja": "内蔵Museアカウントブラウザーは、ウェブサイトにインターフェースの言語を送信します。外部ページではMuseアカウントに保存された言語が優先される場合があります。中国語・日本語ページのスクリーンショットとサンプル動画は、現在英語版を使用しています。"
+    },
+    {
+      "en": "Thanks to BlindTechLab for the Simplified Chinese contribution in PR #25. Japanese translations received automated checks and a wording review, but have not been reviewed by a native speaker. Community corrections are welcome.",
+      "vi": "Cảm ơn BlindTechLab đã đóng góp tiếng Trung giản thể trong PR #25. Bản dịch Nhật đã được kiểm tự động và hiệu đính câu chữ, nhưng chưa có người bản ngữ duyệt. Mọi góp ý từ cộng đồng đều được hoan nghênh.",
+      "zh": "感谢 BlindTechLab 在 PR #25 中贡献简体中文翻译。日语翻译经过自动检查和文字校对，但尚未由母语使用者审核。欢迎社区提出修正建议。",
+      "ja": "PR #25で簡体字中国語の翻訳を提供してくださったBlindTechLabに感謝します。日本語訳は自動チェックと表現の見直しを行いましたが、日本語母語話者によるレビューはまだありません。コミュニティからの修正提案を歓迎します。"
+    }
+  ]
+},
+  {
+    version: "2.1.0-beta.3",
+    date: "2026-12-08",
+    bytes: 175060587,
+    sha256: "C44E8275B99687E57A81238B4FB2DFA8CE1BA3115135CE62E0DC649D609A11C8",
+    url: "/__l5e/assets-v1/ad6c4be7-6be6-4dbe-be7c-cd30147101a2/muse4ai-setup-win-x64.exe",
+    linux: {
+      url: "/__l5e/assets-v1/b483131a-eb09-4d43-8a47-e524904a81d7/muse4ai-linux-x64.tar.gz",
+      bytes: 138385198,
+      sha256: "22db47e9a8b5f94deba96d55c0b392dec4a9e2aa0779045d0aa0b0c746ff8634",
+    },
+    notes: [
+      { en: "Adding or opening an account behind a proxy that does not answer no longer looks like nothing happened or shows a blank window. The Muse window opens straight away and, if the page cannot load, explains that the proxy failed, what to check and offers Try again. The app never switches to a direct connection on its own.", vi: "Thêm hoặc mở một tài khoản dùng proxy không phản hồi không còn trông như không có gì xảy ra hay hiện cửa sổ trắng. Cửa sổ Muse mở ngay và, nếu trang không tải được, báo rõ proxy bị lỗi, cần kiểm gì và có nút Thử lại. App không bao giờ tự chuyển sang kết nối trực tiếp." },
+      { en: "The account and its proxy are now marked as having a proxy error, with a notice in English or Vietnamese, instead of the sign-in ending silently.", vi: "Tài khoản và proxy của nó giờ được đánh dấu lỗi proxy, kèm thông báo tiếng Việt hoặc tiếng Anh, thay vì luồng đăng nhập kết thúc lặng lẽ." },
+      { en: "Settings › Proxies: tick several proxies, then Check selected or Delete selected. Deleting stops before removing anything if one of them is serving a busy account.", vi: "Cài đặt › Proxy: tích chọn nhiều proxy rồi Kiểm đã chọn hoặc Xoá đã chọn. Lệnh xoá dừng trước khi xoá bất cứ thứ gì nếu một proxy đang phục vụ tài khoản đang bận." },
+      { en: "Updating from 2.1.0-beta.2 keeps your accounts, employees, queue and library, and you can still go back from Settings › About.", vi: "Cập nhật từ 2.1.0-beta.2 vẫn giữ tài khoản, nhân viên, hàng chờ và thư viện của bạn, và vẫn quay lại bản trước được trong Cài đặt › Giới thiệu." },
+    ],
+  },
+  {
+    version: "2.1.0-beta.2",
+    date: "2026-12-07",
+    bytes: 175053033,
+    sha256: "97D0AF758F3D8B8A08CD248A65983C425D002FC1EDBD084EAD28C209CAFD9A9B",
+    url: "/__l5e/assets-v1/6fb8a21c-fb8d-4cee-b525-001b061ae081/muse4ai-setup-win-x64.exe",
+    linux: {
+      url: "/__l5e/assets-v1/4a6b1e63-b8f0-4719-825e-3393bc8594eb/muse4ai-linux-x64.tar.gz",
+      bytes: 138374086,
+      sha256: "54d4ab011b7725c0b12617200860dbe248b4bf82864a92c2a8b0882d5d6ea93d",
+    },
+    notes: [
+      { en: "For AI agents: an agent can now tidy up after itself. With DELETE /v1/assets/{id} or the MCP tool muse_delete_output, a key or a connected app moves a result it created to your computer's Recycle Bin. Nothing is erased for good: you can put the file back from the Recycle Bin, and the task stays in the queue.", vi: "Cho AI agent: agent giờ tự dọn được phần mình tạo ra. Với DELETE /v1/assets/{id} hoặc công cụ MCP muse_delete_output, một khoá hay một ứng dụng đã kết nối chuyển kết quả do chính nó tạo vào Thùng rác của máy bạn. Không có gì bị xoá hẳn: bạn lấy lại tệp từ Thùng rác được, và việc vẫn nằm trong Hàng chờ." },
+      { en: "An agent can only remove its own results. Files made by another key, by you in the app or by an employee's task are out of its reach, and so is a video that a running extension chain still needs. No new permission is added: this is part of “create”, and a read-only key cannot do it.", vi: "Agent chỉ bỏ được kết quả của chính nó. Tệp do khoá khác tạo, do bạn tạo trong app hay của việc giao cho nhân viên đều nằm ngoài tầm với, và video mà một chuỗi kéo dài đang chạy còn cần cũng vậy. Không thêm quyền mới: việc này thuộc quyền “tạo”, khoá chỉ xem không làm được." },
+      { en: "Settings › API & agent › API call log now shows the name of a connected app on each of its calls instead of “—”, so you can see who created or removed what.", vi: "Cài đặt › API & agent › Nhật ký gọi API giờ ghi tên ứng dụng đã kết nối ở từng lời gọi của nó thay cho dấu “—”, để bạn biết ai đã tạo hay bỏ thứ gì." },
+      { en: "Updating from 2.1.0-beta.1 keeps your accounts, employees, queue and library. This version does not change the app's data, so you can still go back to 2.1.0-beta.1 from Settings › About.", vi: "Cập nhật từ 2.1.0-beta.1 vẫn giữ tài khoản, nhân viên, hàng chờ và thư viện của bạn. Bản này không đổi dữ liệu của app, nên bạn vẫn quay lại 2.1.0-beta.1 được trong Cài đặt › Giới thiệu." },
+    ],
+  },
+  {
+    version: "2.1.0-beta.1",
+    date: "2026-12-07",
+    bytes: 174920148,
+    sha256: "939939A16E0E8AD03322727FF572160E31C17C6A0B6AF6B8B7A05BE22080C109",
+    url: "/__l5e/assets-v1/731a4e8a-ed35-4cc1-9e5c-aeb355f5bb49/muse4ai-setup-win-x64.exe",
+    linux: {
+      url: "/__l5e/assets-v1/43f1cfb1-9991-4bba-bba4-94b4152422f6/muse4ai-linux-x64.tar.gz",
+      bytes: 137998343,
+      sha256: "c17e7a694efb2299443391b2f1b706979075985fc1efc907e8d4ab569641f863",
+    },
+    notes: [
+      { en: "New: Muse employees. Give the identity, memory and skills that live in a Muse account a name, and Muse4AI keeps a copy of them on your computer: backups you can restore, files you can read and edit, and a ZIP you can export or import.", vi: "Mới: Nhân viên Muse. Đặt tên cho phần danh tính, bộ nhớ và skill đang nằm trong một tài khoản Muse, Muse4AI giữ một bản trên máy bạn: có bản sao lưu để khôi phục, có tệp để xem và sửa, có gói ZIP để xuất hoặc nhập." },
+      { en: "Assign tasks to an employee and follow each one by its task code (such as V-0001): status, result, follow-up messages in the same conversation, cancel and run again. One employee can work on several tasks at once, up to the account's “Maximum concurrent jobs” setting (1–20, default 10).", vi: "Giao việc cho nhân viên và theo dõi từng việc bằng mã việc (ví dụ V-0001): trạng thái, kết quả, nhắn tiếp trong cùng hội thoại, huỷ và chạy lại. Một nhân viên làm được nhiều việc cùng lúc, tối đa bằng mục “Tối đa việc cùng lúc” của tài khoản (1–20, mặc định 10)." },
+      { en: "Move an employee to another of your Muse accounts in seven checked steps: the target account is backed up first, you choose Load on top or Clean, then load, every file is read back and compared, and you can undo. Old conversations stay in the old account. This is for moving your own work between your own accounts, not for getting around Muse's limits or terms.", vi: "Chuyển nhân viên sang một tài khoản Muse khác của bạn qua bảy bước có kiểm: tài khoản đích được sao lưu trước, bạn chọn Nạp thêm hoặc Làm sạch rồi nạp, từng tệp được đọc lại và so khớp, và có thể hoàn tác. Hội thoại cũ ở lại tài khoản cũ. Tính năng này để chuyển việc của chính bạn giữa các tài khoản của bạn, không phải để vượt hạn mức hay điều khoản của Muse." },
+      { en: "For AI agents: new REST routes and MCP tools for employees and tasks, behind a separate “staff” permission that you grant per key or per connected app, plus a muse4ai command line for Windows and Linux.", vi: "Cho AI agent: thêm tuyến REST và công cụ MCP cho nhân viên và việc, nằm sau một quyền “staff” riêng do bạn cấp cho từng khoá hoặc từng ứng dụng kết nối; kèm dòng lệnh muse4ai cho Windows và Linux." },
+      { en: "An experimental Linux build (x64, tar.gz) is now on the download page. It is the same app; signing in to Muse on Linux needs a screen and has not been tested by us with the real Muse yet.", vi: "Trang tải về giờ có bản Linux thử nghiệm (x64, tar.gz). Đây vẫn là app đó; đăng nhập Muse trên Linux cần màn hình và chúng tôi chưa thử với Muse thật." },
+      { en: "Accounts whose Muse machine was asleep no longer pause themselves after a few failed connections: the app wakes the machine, waits for it, and replaces a hidden Muse page that failed to load when the app started.", vi: "Tài khoản có máy Muse đang ngủ không còn tự tạm dừng sau vài lần kết nối hỏng: app đánh thức máy, chờ máy sẵn sàng và thay trang Muse ẩn bị tải hỏng lúc app khởi động." },
+      { en: "Connecting an agent without a key (OAuth) no longer stops with 403 on the approval page. MCP clients now get caching hints for the tool list, and the app's built-in browser engine is updated to Electron 45.5.0.", vi: "Kết nối agent không cần khoá (OAuth) không còn dừng với lỗi 403 ở trang đồng ý. Ứng dụng MCP giờ nhận gợi ý lưu đệm cho danh sách công cụ, và lõi trình duyệt bên trong app được cập nhật lên Electron 45.5.0." },
+      { en: "Updating keeps your accounts, queue and library. The first start upgrades the app's data once and makes a backup first; after that, “go back to the previous version” is not offered for 2.0.0-beta.35, because that version cannot read the upgraded data.", vi: "Cập nhật vẫn giữ tài khoản, hàng chờ và thư viện của bạn. Lần mở đầu tiên app nâng cấp dữ liệu một lần và sao lưu trước; sau đó mục “quay lại bản trước” không hiện cho 2.0.0-beta.35 vì bản đó không đọc được dữ liệu đã nâng cấp." },
+    ],
+  },
   {
     version: "2.0.0-beta.35",
     date: "2026-11-10",

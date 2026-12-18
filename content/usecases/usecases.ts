@@ -3,10 +3,7 @@ import { FACTS } from "../facts";
 
 const l = (en: string, vi: string): UseCase["title"] => ({ en, vi });
 
-const clipLimit = l(
-  `Muse clips are about ${FACTS.media.videoSeconds} s at ${FACTS.media.videoWidth}×${FACTS.media.videoHeight}; assemble the final video in an editor such as CapCut or Remotion.`,
-  `Clip Muse dài khoảng ${FACTS.media.videoSeconds} giây, độ phân giải ${FACTS.media.videoWidth}×${FACTS.media.videoHeight}; bạn ghép video hoàn chỉnh bằng CapCut hoặc Remotion.`,
-);
+const clipLimit = FACTS.media.durationNote;
 
 const usageLimit = l(
   "Generation uses your own Muse account's usage limit. Review a small sample before requesting a larger batch.",

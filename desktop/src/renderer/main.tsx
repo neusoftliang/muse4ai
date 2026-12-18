@@ -1,13 +1,16 @@
 import { createRoot } from "react-dom/client";
-import { isLocale, setLocale } from "@shared/i18n";
+import { registerAllLocales } from "@content/locales/all";
+import { isLocale, localeTag, setLocale } from "@shared/i18n";
 import { App } from "./App";
 import "./styles.css";
+
+registerAllLocales();
 
 // R120: main passes the saved UI language in the hash so the loading screen already uses it.
 const lang = new URLSearchParams(location.hash.slice(1)).get("lang");
 if (isLocale(lang)) {
   setLocale(lang);
-  document.documentElement.lang = lang;
+  document.documentElement.lang = localeTag(lang);
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

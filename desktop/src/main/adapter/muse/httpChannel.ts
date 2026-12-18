@@ -1,10 +1,12 @@
 import type { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { AckResult, ConnectResult, FileNextResult, FileStartResult, FsResult, HistoryResult, PollResult, ProbeResult, SessionsResult, StateResult, StreamResult, type SendItem } from "../../../shared/gateway/bridge";
+import { AckResult, CancelResult, ConnectResult, FileNextResult, FileStartResult, FsResult, HistoryResult, PfsResult, PollResult, ProbeResult, SessionsResult, StateResult, StreamResult, type SendItem , type WakeTraceResult } from "../../../shared/gateway/bridge";
+import { PFS_OP_BUDGET_MS, type PfsOp, type PfsReply } from "../../../shared/gateway/profileFs";
 import { FS_REQUEST_TIMEOUT_MS, uploadTarget, uploadToWorkspace, type FsOp } from "../../../shared/gateway/upload";
 import { stripAttachmentMarkers, type GwHistory, type GwSessionState } from "../../../shared/gateway/events";
 import { HTTP_PAGE_UNLOAD_MS, type HttpReason } from "../../../shared/execution";
-import { GW_CONNECT_TIMEOUT_MS, GW_FETCH_PARALLEL, GW_FETCH_TIMEOUT_MS, GW_FILE_HEAD_TIMEOUT_MS, GW_FILE_PIECE_WAIT_MS, GW_HISTORY_LIMIT, GW_JSON_TIMEOUT_MS, GW_SESSION_LIST_LIMIT, GW_NODE_ID, GW_PROXY_CHECK_URL, isDirect, classifyGatewaySignal, type GatewaySignal } from "./httpProtocol";
+import { MUSE_UNREACHABLE } from "../../../shared/gateway/client";
+import { GW_ORIGIN, GW_CONNECT_TIMEOUT_MS, GW_FETCH_PARALLEL, GW_FETCH_TIMEOUT_MS, GW_FILE_HEAD_TIMEOUT_MS, GW_FILE_PIECE_WAIT_MS, GW_HISTORY_LIMIT, GW_JSON_TIMEOUT_MS, GW_SESSION_LIST_LIMIT, GW_NODE_ID, GW_PROXY_CHECK_URL, isDirect, classifyGatewaySignal, type GatewaySignal } from "./httpProtocol";
 
 // Build 2.0 R94–R96 — main-process side of one account's direct channel. The client itself runs inside the account's
 // hidden light page (src/page/gatewayPage.ts); this class only calls its pull API and checks every reply against the
@@ -26,6 +28,8 @@ export interface HttpChannel {
   connect(signal?: AbortSignal): Promise<void>;
   /** The last successful connect had to wake the suspended Muse machine first (diagnostics only). */
   readonly lastWoke?: boolean;
+  /** What the last connect attempt — successful or not — saw while it woke the machine; null when it did not wake. */
+  readonly lastWake?: WakeTraceResult | null;
   /** Last known socket state (refreshed by poll/connect/checkOpen and after any failed call). */
   isOpen(): boolean;
   /**
@@ -41,9 +45,26 @@ export interface HttpChannel {
   history(sessionId: string): Promise<GwHistory>;
   /** R94 — the conversation's state in Muse's conversation list; null when it is not among the newest. */
   sessionState(sessionId: string): Promise<GwSessionState | null>;
+  /**
+   * Build 4.0 AC-TSK-09 — asks Muse to stop the turn running in a conversation. True when Muse accepted; false when it
+   * refused, did not answer or the channel is not open (never opens one for this). Never throws: stopping the wait on
+   * this machine does not depend on it.
+   */
+  cancelTurn(sessionId: string): Promise<boolean>;
   fetchFile(path: string, maxBytes: number, signal: AbortSignal): Promise<{ data: Uint8Array; contentType: string | null }>;
   /** Uploads a file into the account workspace (upload.ts) and returns its path for a `file_ref` item. Throws UploadError. */
   uploadFile(data: Uint8Array, filename: string, signal: AbortSignal): Promise<string>;
+  /**
+   * Build 4.0 — one operation on an employee's profile files (shared/gateway/profileFs.ts), carried out in the
+   * account's page where the path scope is checked again. What Muse answered is in the reply (`ok`, `code`); only a
+   * failure of the page itself throws.
+   */
+  profileFs(op: PfsOp, args: Record<string, unknown>): Promise<PfsReply>;
+  /**
+   * Build 4.0 — the exact bytes of one profile file (`/fs/raw`, never the read route that inserts notes). An empty
+   * file is a valid answer. Throws ChannelError; `status` 404 = the file is not there.
+   */
+  profileRead(path: string, maxBytes: number, signal: AbortSignal): Promise<Uint8Array>;
   /** R92 — read-only check: token + handshake + one-row session list. Never sends a prompt. */
   probe(): Promise<{ ok: boolean; reason: ChannelError["reason"] | null; message: string }>;
   /**
@@ -70,6 +91,8 @@ function parse<S extends z.ZodTypeAny>(schema: S, value: unknown, what: string):
 }
 
 const js = (v: unknown) => JSON.stringify(v);
+/** `reset.code` of a download the page refused to start (gatewayPage.ts pfsReadStart: the path is outside the profile). */
+const PAGE_REFUSED = -5;
 
 export class ElectronHttpChannel implements HttpChannel {
   private page: ChannelPage | null = null;
@@ -115,6 +138,29 @@ export class ElectronHttpChannel implements HttpChannel {
       this.open = false;
       throw new ChannelError("Trang kênh trực tiếp không phản hồi", "connect_failed");
     }
+    if (!this.open || !installed) {
+      // The page must really be Muse's. A first load that failed on the network (a proxy hiccup while the app was
+      // starting) leaves Chromium's error page under the address that was asked for; the client installs there like
+      // anywhere, every request it makes fails as "no answer", and nothing ever replaced the page: the account's
+      // channel stayed dead until the app was restarted (Thử B, 06/12). Such a page is thrown away, so the next
+      // attempt of the reconnect ladder loads a fresh one.
+      let origin: unknown = null;
+      try {
+        origin = await p.eval<string>("location.origin", 5_000);
+      } catch {
+        /* a page that cannot say where it is is not Muse's either */
+      }
+      if (origin !== GW_ORIGIN) {
+        this.page = null;
+        this.open = false;
+        try {
+          p.destroy();
+        } catch {
+          /* already gone */
+        }
+        throw new ChannelError(MUSE_UNREACHABLE, "connect_failed");
+      }
+    }
     if (!installed) {
       this.open = false;
       await p.eval(this.deps.script(), 10_000);
@@ -148,6 +194,7 @@ export class ElectronHttpChannel implements HttpChannel {
 
   /** True when the last successful connect had to wake the account's suspended Muse machine first. */
   lastWoke = false;
+  lastWake: WakeTraceResult | null = null;
 
   private async verifyProxy(page: ChannelPage): Promise<void> {
     const resolved = await page.resolveProxy(GW_PROXY_CHECK_URL).catch(() => "DIRECT");
@@ -166,7 +213,9 @@ export class ElectronHttpChannel implements HttpChannel {
     }
     await this.verifyProxy(p);
     // Up to: wake wait + socket + handshake, twice when the first socket fails (client.ts connect()).
+    this.lastWake = null;
     const r = await this.call(ConnectResult, "connect()", "connect", GW_CONNECT_TIMEOUT_MS);
+    this.lastWake = r.wake ?? null;
     if (r.ok) {
       this.open = true;
       this.authFails = 0;
@@ -226,24 +275,48 @@ export class ElectronHttpChannel implements HttpChannel {
     return hit ? { status: hit.status, updatedAtMs: hit.updatedAtMs } : null;
   }
 
+  async cancelTurn(sessionId: string): Promise<boolean> {
+    if (!this.open) return false;
+    try {
+      return (await this.call(CancelResult, `cancel(${js(sessionId)})`, "cancel", 20_000)).ok;
+    } catch {
+      return false;
+    }
+  }
+
   private fetchSlots = GW_FETCH_PARALLEL;
   private fetchWaiters: (() => void)[] = [];
 
-  async fetchFile(path: string, maxBytes: number, signal: AbortSignal): Promise<{ data: Uint8Array; contentType: string | null }> {
+  /** One of the page's two download slots (R95), shared by output files and profile files. */
+  private async withFetchSlot<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
     while (this.fetchSlots <= 0) await new Promise<void>((res) => this.fetchWaiters.push(res));
     this.fetchSlots--;
     try {
       if (signal.aborted) throw new ChannelError("Đã huỷ", "fetch_failed");
-      return await this.fetchOne(path, maxBytes, signal);
+      return await run();
     } finally {
       this.fetchSlots++;
       this.fetchWaiters.shift()?.();
     }
   }
 
-  private async fetchOne(path: string, maxBytes: number, signal: AbortSignal): Promise<{ data: Uint8Array; contentType: string | null }> {
+  fetchFile(path: string, maxBytes: number, signal: AbortSignal): Promise<{ data: Uint8Array; contentType: string | null }> {
+    return this.withFetchSlot(signal, () => this.fetchOne(`fileStart(${js(path)}, ${maxBytes}, ${GW_FILE_HEAD_TIMEOUT_MS})`, maxBytes, signal, false));
+  }
+
+  async profileFs(op: PfsOp, args: Record<string, unknown>): Promise<PfsReply> {
+    return this.call(PfsResult, `pfs(${js(op)}, ${js(args)})`, `pfs.${op}`, PFS_OP_BUDGET_MS[op] + 15_000);
+  }
+
+  async profileRead(path: string, maxBytes: number, signal: AbortSignal): Promise<Uint8Array> {
+    const r = await this.withFetchSlot(signal, () => this.fetchOne(`pfsReadStart(${js(path)}, ${maxBytes}, ${GW_FILE_HEAD_TIMEOUT_MS})`, maxBytes, signal, true));
+    return r.data;
+  }
+
+  private async fetchOne(startExpr: string, maxBytes: number, signal: AbortSignal, allowEmpty: boolean): Promise<{ data: Uint8Array; contentType: string | null }> {
     // Streamed (R95): the page hands over what arrived since the last pull, so it never holds a whole video.
-    const start = await this.call(FileStartResult, `fileStart(${js(path)}, ${maxBytes}, ${GW_FILE_HEAD_TIMEOUT_MS})`, "fileStart", GW_FILE_HEAD_TIMEOUT_MS + 15_000);
+    const start = await this.call(FileStartResult, startExpr, "fileStart", GW_FILE_HEAD_TIMEOUT_MS + 15_000);
+    if (!start.fid && start.reset?.code === PAGE_REFUSED) throw new ChannelError("Đường dẫn nằm ngoài hồ sơ nhân viên", "fetch_failed");
     if (!start.fid) throw new ChannelError(`Không tải được tệp (HTTP ${start.status ?? "hết giờ"})`, "fetch_failed", start.status);
     if (start.length !== null && start.length > maxBytes) {
       await this.page?.eval(`window.__msg && window.__msg.fileDone(${js(start.fid)})`, 5_000).catch(() => undefined);
@@ -269,7 +342,7 @@ export class ElectronHttpChannel implements HttpChannel {
     } finally {
       await this.page?.eval(`window.__msg && window.__msg.fileDone(${js(start.fid)})`, 5_000).catch(() => undefined);
     }
-    if (!total) throw new ChannelError("Tệp rỗng", "fetch_failed");
+    if (!total && !allowEmpty) throw new ChannelError("Tệp rỗng", "fetch_failed");
     if (start.length !== null && total !== start.length) throw new ChannelError(`Tệp thiếu byte (${total}/${start.length})`, "fetch_failed");
     return { data: new Uint8Array(Buffer.concat(parts, total)), contentType: start.contentType };
   }

@@ -1,7 +1,9 @@
+import { publicMuseText } from "@shared/museChoices";
 import type React from "react";
-import { Copy, Eye, ExternalLink, FileText, FolderOpen, MessageSquarePlus } from "lucide-react";
+import { Copy, Eye, ExternalLink, FileText, FolderOpen, IdCard, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { canOpenFile, canPreviewText, splitAnswer, splitLinks } from "@shared/chat";
+import { taskCodeOfTurnRequest } from "@shared/employee/tasks";
 import { parseMarkdown, plainText, type Block, type Inline } from "@shared/markdown";
 import { formatBytes } from "@shared/format";
 import type { Asset, Job } from "@shared/types";
@@ -36,9 +38,9 @@ export function copyText(text: string, title: string) {
 }
 
 /** R85 — continue the job's conversation from the composer (same account, app handle only). */
-export function continueConversation(job: Pick<Job, "conversationId" | "accountId">, alias: string | null) {
+export function continueConversation(job: Pick<Job, "conversationId" | "accountId">, alias: string | null, prompt = "") {
   if (!job.conversationId || !job.accountId) return;
-  setDraft({ kind: "chat", prompt: "", chatFiles: [], conversation: { id: job.conversationId, accountId: job.accountId, alias } });
+  setDraft({ kind: "chat", prompt, chatFiles: [], conversation: { id: job.conversationId, accountId: job.accountId, alias } });
   navigate("/studio");
   focusComposer();
 }
@@ -81,28 +83,29 @@ export function ChatFiles({ assets }: { assets: Asset[] }) {
           );
         })}
       </ul>
-      {preview && <TextPreview asset={preview} onClose={() => setPreview(null)} />}
+      {preview && <TextPreview assetId={preview.id} title={fileName(preview)} onClose={() => setPreview(null)} />}
     </>
   );
 }
 
-function TextPreview({ asset, onClose }: { asset: Asset; onClose: () => void }) {
+/** A text file Muse returned, read from the library by its id (also used for the files of an employee's task). */
+export function TextPreview({ assetId, title, onClose }: { assetId: string; title: string; onClose: () => void }) {
   const [state, setState] = useState<{ text: string } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;
-    void call<{ text: string; filename: string }>("chat.readText", { assetId: asset.id }, { quiet: true }).then(
+    void call<{ text: string; filename: string }>("chat.readText", { assetId: assetId }, { quiet: true }).then(
       (r) => live && setState({ text: r.text }),
       (e: Error) => live && setState({ error: e.message }),
     );
     return () => {
       live = false;
     };
-  }, [asset.id]);
+  }, [assetId]);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={fileName(asset)}
+      title={title}
       width={760}
       footer={
         <>
@@ -139,13 +142,19 @@ function TextPreview({ asset, onClose }: { asset: Asset; onClose: () => void }) 
 export function AnswerBody({ text, clamp, links = true, className }: { text: string; clamp: boolean; links?: boolean; className?: string }) {
   const [link, setLink] = useState<string | null>(null);
   const parts = splitAnswer(text);
-  const inl = (xs: Inline[]): React.ReactNode =>
+  // `bare`: inside a link's own label — an address written there is text, never a second button.
+  const inl = (xs: Inline[], bare = false): React.ReactNode =>
     xs.map((x, i) =>
-      x.t === "strong" ? <strong key={i} className="font-semibold text-ink">{inl(x.c)}</strong>
-      : x.t === "em" ? <em key={i}>{inl(x.c)}</em>
+      x.t === "strong" ? <strong key={i} className="font-semibold text-ink">{inl(x.c, bare)}</strong>
+      : x.t === "em" ? <em key={i}>{inl(x.c, bare)}</em>
       : x.t === "code" ? <code key={i} className="rounded bg-ink/6 px-1 py-0.5 font-mono text-[0.9em]">{x.v}</code>
+      : x.t === "link" ? (
+          links && !bare ? (
+            <button key={i} type="button" className="break-words text-left font-medium text-accent-ink underline underline-offset-2 hover:no-underline" onClick={() => setLink(x.url)} title={t("Mở {url} (hỏi trước)", { url: x.url })}>{inl(x.c, true)}</button>
+          ) : <span key={i}>{inl(x.c, true)}</span>
+        )
       : splitLinks(x.v).map((l, j) =>
-          l.kind === "link" && links ? (
+          l.kind === "link" && links && !bare ? (
             <button key={`${i}-${j}`} type="button" className="break-all text-left font-medium text-accent-ink underline underline-offset-2 hover:no-underline" onClick={() => setLink(l.url)} title={t("Mở {url} (hỏi trước)", { url: l.url })}>{l.text}</button>
           ) : <span key={`${i}-${j}`} className="whitespace-pre-wrap">{l.text}</span>,
         ),
@@ -203,10 +212,29 @@ export function AnswerBody({ text, clamp, links = true, className }: { text: str
   );
 }
 
+/** The way from a queue entry to the employee's task it is a turn of. */
+export function OpenTaskButton({ code, primary, onOpen }: { code: string; primary?: boolean; onOpen?: () => void }) {
+  return (
+    <Button
+      size="sm"
+      variant={primary ? "primary" : "secondary"}
+      icon={<IdCard className="size-4" />}
+      onClick={() => {
+        onOpen?.();
+        navigate(`/employees/tasks/${code}`);
+      }}
+    >
+      {t("Mở việc {code}", { code })}
+    </Button>
+  );
+}
+
 export function ChatAnswer({ job, files, alias, compact = false }: { job: Job; files: Asset[]; alias: string | null; compact?: boolean }) {
   const [full, setFull] = useState(false);
   const convBusy = useUi((s) => !!job.conversationId && !!s.snap?.busyConversations?.[job.conversationId]);
-  const text = job.resultText ?? "";
+  const text = job.choices?.length ? publicMuseText(job.resultText ?? "") : job.resultText ?? "";
+  // Build 4.0: a turn of an employee's task is continued at the task (“Nhắn tiếp”), which keeps its place in line.
+  const taskOf = taskCodeOfTurnRequest(job.clientRequestId);
   const long = text.length > ANSWER_PREVIEW;
   const shown = full || !long ? text : `${text.slice(0, ANSWER_PREVIEW).trimEnd()}…`;
   return (
@@ -224,10 +252,12 @@ export function ChatAnswer({ job, files, alias, compact = false }: { job: Job; f
       ) : (
         !files.length && <p className="text-sm text-ink-2">{t("Muse không viết câu trả lời nào.")}</p>
       )}
+      {!!job.choices?.length && <div className="flex flex-wrap gap-2">{job.choices.flatMap(c => c.options).map((option, i) => <Button key={i} size="sm" variant="secondary" disabled={convBusy || !!taskOf || !job.conversationId} onClick={() => continueConversation(job, alias, option)}>{option}</Button>)}</div>}
       <ChatFiles assets={files} />
       {job.outputsTruncated && <p className="text-sm text-ink-2">{t("Muse trả nhiều tệp hơn giới hạn — app chỉ giữ 20 tệp đầu.")}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {job.conversationId && job.accountId && (
+        {taskOf && <OpenTaskButton code={taskOf} />}
+        {!taskOf && job.conversationId && job.accountId && (
           <>
             <Button size="sm" variant="secondary" icon={<MessageSquarePlus className="size-4" />} disabled={convBusy} title={convBusy ? t(CONVERSATION_BUSY) : undefined} aria-describedby={convBusy ? `busy-${job.id}` : undefined} onClick={() => continueConversation(job, alias)}>
               {t("Hỏi tiếp")}

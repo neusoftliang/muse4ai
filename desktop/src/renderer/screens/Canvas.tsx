@@ -968,7 +968,7 @@ function Workspace({ board }: { board: Board }) {
               <span>{upload.status === "uploading" ? t("Đang tải tệp lên") : t("Tải tệp lên thất bại")}</span>
               {upload.status === "failed" && <>
                 {upload.error && <small>{upload.error}</small>}
-                <button type="button" onClick={() => retryUpload(node.id)}>{t("Tải lại tệp")}</button>
+                <button type="button" onClick={() => retryUpload(node.id)}>{t("Tải tệp lên lại")}</button>
               </>}
             </div> : <div className="canvas-placeholder">
               <div><Icon size={36} aria-hidden /><Sparkles size={17} aria-hidden /></div>

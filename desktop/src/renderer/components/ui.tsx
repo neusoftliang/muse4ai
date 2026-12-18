@@ -97,7 +97,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
 }
 
 /** WAI-ARIA radio group: one Tab stop (the checked option), arrow keys / Home / End move and select. */
-export function Segmented<T extends string>({ value, options, onChange, label, size = "md", autoFocus }: { value: T; options: { value: T; label: string; icon?: ReactNode; disabled?: boolean; hint?: string }[]; onChange: (v: T) => void; label: string; size?: "sm" | "md"; autoFocus?: boolean }) {
+export function Segmented<T extends string>({ value, options, onChange, label, size = "md", autoFocus, dense }: { value: T; options: { value: T; label: string; icon?: ReactNode; disabled?: boolean; hint?: string; ariaLabel?: string; lang?: string }[]; onChange: (v: T) => void; label: string; size?: "sm" | "md"; autoFocus?: boolean; dense?: boolean }) {
   const enabled = options.filter((o) => !o.disabled);
   const tabStop = enabled.some((o) => o.value === value) ? value : enabled[0]?.value;
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -123,9 +123,12 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
           data-autofocus={autoFocus && value === o.value ? true : undefined}
           disabled={o.disabled}
           title={o.hint}
+          aria-label={o.ariaLabel}
+          lang={o.lang}
           onClick={() => onChange(o.value)}
           className={cx(
-            "inline-flex h-full items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40",
+            "inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-full text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40",
+            dense ? "px-2" : "px-3",
             value === o.value ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink",
           )}
         >

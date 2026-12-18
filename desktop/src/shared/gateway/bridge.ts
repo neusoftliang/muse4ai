@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { INLINE_DOC_MAX_BYTES, isUploadPath } from "./upload";
+import { PFS_CODES, PFS_LIST_MAX, type PfsCode } from "./profileFs";
 
 // Build 2.0 §4.6 — every message from the channel page is checked here before the main process uses it. A message
 // that fails the schema (or is too large) is a protocol mismatch (R89(c)). Nothing in these shapes can carry a token.
@@ -23,8 +24,15 @@ const httpDiagnostics = z.array(z.object({
   }),
 })).max(5).optional();
 
+/**
+ * What a connect saw while it woke the account's machine (client.ts `WakeTrace`): Muse's states in the order they
+ * first appeared, the length of the wait and how often the socket was tried. Diagnostics for the log only.
+ */
+export const WakeTraceResult = z.object({ states: z.array(shortStr(30)).max(12), ms: z.number().nonnegative(), tries: z.number().int().nonnegative() });
+export type WakeTraceResult = z.infer<typeof WakeTraceResult>;
+
 export const ConnectResult = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), vmState: shortStr(50).nullable(), woke: z.boolean().optional() }),
+  z.object({ ok: z.literal(true), vmState: shortStr(50).nullable(), woke: z.boolean().optional(), wake: WakeTraceResult.optional() }),
   z.object({
     ok: z.literal(false),
     reason: z.enum(["connect_failed", "stream_lost", "protocol_mismatch", "fetch_failed"]),
@@ -32,6 +40,7 @@ export const ConnectResult = z.discriminatedUnion("ok", [
     status: z.number().int().nullable(),
     message: shortStr(300),
     diagnostics: httpDiagnostics,
+    wake: WakeTraceResult.optional(),
   }),
 ]);
 export type ConnectResult = z.infer<typeof ConnectResult>;
@@ -71,6 +80,7 @@ const turn = z.object({
   assistant: z.object({ text: shortStr(8 * 1024 * 1024), ready: z.boolean(), final: z.boolean(), updatedAtMs: z.number().nullable() }).nullable(),
   status: shortStr(50).nullable(),
   files: z.array(gwFile).max(500),
+  choices: z.array(z.object({ options: z.array(shortStr(2000)).min(1).max(20) })).max(20).optional(),
 });
 export const HistoryResult = z.object({
   status: z.number().int().nullable(),
@@ -86,6 +96,10 @@ export const SessionsResult = z.object({
   reset,
 });
 export type SessionsResult = z.infer<typeof SessionsResult>;
+
+/** Build 4.0 AC-TSK-09 — Muse's answer to “stop this turn” (`/chat/cancel`): only whether it accepted. */
+export const CancelResult = z.object({ status: z.number().int().nullable(), ok: z.boolean() });
+export type CancelResult = z.infer<typeof CancelResult>;
 
 /** Start of a streamed download (R95): the page holds only what arrived since main's last `fileNext`. */
 export const FileStartResult = z.object({
@@ -124,3 +138,18 @@ export type SendItem = z.infer<typeof SendItem>;
 /** One /fs/* reply of the workspace upload (upload.ts normaliseFsReply). Carries sizes and error text only. */
 export const FsResult = z.object({ status: z.number().int().nullable(), ok: z.boolean(), size: z.number().nonnegative().nullable(), kind: shortStr(40).nullable(), error: shortStr(200).nullable() });
 export type FsResult = z.infer<typeof FsResult>;
+
+const pfsKind = z.enum(["file", "dir", "other"]);
+const pfsMeta = { kind: pfsKind, size: z.number().int().nonnegative().nullable(), mtime: z.number().nonnegative().nullable() };
+
+/** One profile file operation (profileFs.ts runProfileFs): names, sizes, times and error text — never file contents. */
+export const PfsResult = z.object({
+  ok: z.boolean(),
+  status: z.number().int().nullable(),
+  code: z.enum(PFS_CODES as unknown as [PfsCode, ...PfsCode[]]),
+  message: shortStr(200).nullable(),
+  entries: z.array(z.object({ name: z.string().min(1).max(512), ...pfsMeta })).max(PFS_LIST_MAX).optional(),
+  stat: z.object(pfsMeta).nullable().optional(),
+  created: z.boolean().optional(),
+});
+export type PfsResult = z.infer<typeof PfsResult>;

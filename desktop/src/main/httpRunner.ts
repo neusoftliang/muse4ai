@@ -5,6 +5,7 @@ import { CHAT_OUTPUT_FILE_MAX_BYTES, leafName, limitOutputs, outputExt, sameProm
 import type { SendItem } from "../shared/gateway/bridge";
 import { sessionSaysDone, turnLooksDone, TERMINAL_STATUS, type GwEvent, type GwFile, type GwHistory, type GwTurn } from "../shared/gateway/events";
 import type { HttpReason } from "../shared/execution";
+import { fittedName, isShrinkableImage, type FittedImage } from "../shared/imageFit";
 import { ERROR_LABEL } from "../shared/jobMachine";
 import type { Asset, ErrorClass, JobState } from "../shared/types";
 import { AdapterError, sleep, throwIfAborted, AbortedError } from "./adapter/types";
@@ -45,6 +46,8 @@ export interface RunnerOps {
   /** Image/video asset with lineage (same as the UI path); a video carries its `gw:` Muse source so it can be extended. */
   insertMediaAsset(job: JobRow, accountId: string, stored: { path: string; sha256: string; mime: string; width: number; height: number; durationMs: number | null; bytes: number }, museSource?: { conversation: string; turn: string; output: string }): Asset;
   completeChainStep?(jobId: string): void;
+  /** Issue #27 — see CoordinatorDeps.shrinkImage. */
+  shrinkImage?(bytes: Uint8Array, maxBytes: number): FittedImage | null;
 }
 
 const SIGNAL_CLASS: Record<string, ErrorClass> = { needs_login: "SESSION_EXPIRED", checkpoint: "CHECKPOINT", quota: "QUOTA_LIMIT", anomaly: "ANOMALY_REPORTED", proxy: "PROXY_FAILED" };
@@ -153,13 +156,19 @@ export class HttpJobRunner {
           }
           if (isCanvasJob(job) && baseline === 0) throw new TurnFailed("UNKNOWN", "Không tìm thấy hội thoại của nút này");
         } else sessionId = randomUUID();
-        await this.o.exec.paced(accountId, abort.signal);
-        throwIfAborted(abort.signal);
-        // R93: the conversation id (and baseline) are written before the send, in one store transaction. An extend
-        // step also marks its conversation unresolved until a result or a settled failure (no second chain meanwhile).
-        if (source) this.o.repo.markMuseUnresolved(accountId, source.conversation, job.id);
-        job = this.o.setJob(job.id, "submitting", { remoteSessionId: sessionId, baselineUserMsgs: baseline, submitIntentAt: this.o.now() });
-        afterSend = true;
+        const turn = await this.o.exec.paced(accountId, abort.signal);
+        try {
+          throwIfAborted(abort.signal);
+          // R93: the conversation id (and baseline) are written before the send, in one store transaction. An extend
+          // step also marks its conversation unresolved until a result or a settled failure (no second chain meanwhile).
+          if (source) this.o.repo.markMuseUnresolved(accountId, source.conversation, job.id);
+          job = this.o.setJob(job.id, "submitting", { remoteSessionId: sessionId, baselineUserMsgs: baseline, submitIntentAt: this.o.now() });
+          afterSend = true;
+        } catch (e) {
+          turn.cancel(); // nothing was sent: the next sender does not wait a gap for it
+          throw e;
+        }
+        turn.sent(); // R101: the gap to this account's next send counts from here
         let stream: number | null = null;
         try {
           stream = await ch.send(sessionId, items);
@@ -238,7 +247,14 @@ export class HttpJobRunner {
       const filename = attachmentName(ref);
       if (ref.kind === "image") {
         // Images always go inline (Muse's web app does the same); the scheduler kept bigger ones off HTTP.
-        if (bytes.length > INLINE_DOC_MAX_BYTES) throw new TurnFailed("UNKNOWN", "Ảnh lớn hơn mức kênh trực tiếp gửi được");
+        if (bytes.length > INLINE_DOC_MAX_BYTES) {
+          // Issue #27 — fit the image into one inline request instead of failing (the scheduler sent it here for that).
+          const fitted = isShrinkableImage(ref.mime) ? (this.o.shrinkImage?.(bytes, INLINE_DOC_MAX_BYTES) ?? null) : null;
+          if (!fitted) throw new TurnFailed("UNKNOWN", "Ảnh lớn hơn mức kênh trực tiếp gửi được");
+          this.o.log("info", "job", "job.image_fit", { jobId: job.id, from: bytes.length, to: fitted.bytes.length, mime: fitted.mime, scale: fitted.scale });
+          items.push({ type: "image", mime_type: fitted.mime, data_base64: Buffer.from(fitted.bytes).toString("base64"), filename: fittedName(filename, fitted.mime) });
+          continue;
+        }
         items.push({ type: "image", mime_type: ref.mime, data_base64: bytes.toString("base64"), filename });
         continue;
       }
@@ -510,7 +526,19 @@ export class HttpJobRunner {
     let job = this.o.repo.getJob(jobId)!;
     if (job.state !== "downloading") job = this.o.setJob(job, "downloading");
     const text = turn.assistant?.text ?? "";
-    if (job.kind !== "chat") return this.collectMedia(job, accountId, turn, files, signal, fail, earlier);
+    if (turn.choices?.length || job.choices?.length) job = this.o.setJob(job.id, job.state, { choices: turn.choices ?? [] });
+    if (job.kind !== "chat") {
+      if (job.choices?.length) {
+        const cut = truncateUtf8(text);
+        if (cut.truncated) {
+          const stored = await this.o.media().storeChatOutput({ jobId, n: 1, bytes: new TextEncoder().encode(text), declaredName: "tra-loi-day-du.md", declaredMime: "text/markdown", declaredBytes: null, at: this.o.now(), existingShas: this.o.repo.assetsForJob(jobId).map(a => a.sha256) });
+          if (!("duplicateOf" in stored)) this.insertOutput(job, accountId, stored);
+        }
+        const conversationId = job.conversationId ?? (job.remoteSessionId ? this.o.repo.ensureChatConversation(accountId, `${GW_CONV_PREFIX}${job.remoteSessionId}`, job.apiKeyId) : null);
+        job = this.o.setJob(job.id, job.state, { resultText: cut.text, resultTextTruncated: cut.truncated, conversationId });
+      }
+      return this.collectMedia(job, accountId, turn, files, signal, fail, earlier);
+    }
     // Chat: the text + every file Muse attached to this turn (R83).
     const cut = truncateUtf8(text);
     const outputs = isCanvasJob(job) ? files.filter((file) => !earlier.has(file.path)) : files;
@@ -583,15 +611,27 @@ export class HttpJobRunner {
     const wanted = wantedMedia(job.kind, files).filter((f) => !source || (museSandboxLocator(f.path) !== source.output && !earlier.has(f.path)));
     if (!wanted.length) {
       // R6/R64 — what a finished reply without the requested file means (same rules as the UI path).
-      const other = files.length && job.kind === "video" && files.some((f) => f.mime?.startsWith("image/"));
-      if (other) throw new TurnFailed("UNKNOWN", "Muse trả về ảnh thay vì video");
       const text = turn.assistant?.text ?? "";
+      // A finished media turn can ask a question instead of attaching a file. Keep the actual answer and an
+      // owner-scoped handle before classifying it; a retry must not erase the conversation or resend the prompt.
+      if (text.trim()) {
+        const cut = truncateUtf8(text);
+        if (cut.truncated) {
+          const stored = await this.o.media().storeChatOutput({ jobId: job.id, n: 1, bytes: new TextEncoder().encode(text), declaredName: "tra-loi-day-du.md", declaredMime: "text/markdown", declaredBytes: null, at: this.o.now(), existingShas: this.o.repo.assetsForJob(job.id).map((a) => a.sha256) });
+          if (!("duplicateOf" in stored)) this.insertOutput(job, accountId, stored);
+          this.o.media().cleanupStaging(job.id);
+        }
+        const conversationId = job.conversationId ?? (job.remoteSessionId ? this.o.repo.ensureChatConversation(accountId, `${GW_CONV_PREFIX}${job.remoteSessionId}`, job.apiKeyId) : null);
+        this.o.setJob(job.id, job.state, { resultText: cut.text, resultTextTruncated: cut.truncated, conversationId });
+      }
       const cls = classifyMuseReply(text);
       if (cls === "quota") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true });
       if (cls === "refused") throw new TurnFailed("CONTENT_REFUSED", text.slice(0, 300) || ERROR_LABEL.CONTENT_REFUSED);
       if (cls === "provider_error" || turn.status === "failed") throw new TurnFailed("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp${text ? `: “${text.slice(0, 160)}”` : ""}`);
       if (cls === "media_pending") throw new TurnFailed("UNKNOWN", "Muse báo đã tạo tệp nhưng lượt không có tệp nào", true);
-      throw new TurnFailed("UNKNOWN", "Muse không trả về tệp nào");
+      const other = files.length && job.kind === "video" && files.some((f) => f.mime?.startsWith("image/"));
+      if (other) throw new TurnFailed("UNKNOWN", "Muse trả về ảnh thay vì video", true);
+      throw new TurnFailed("UNKNOWN", "Muse không trả về tệp nào", !!text.trim());
     }
     // R58 — an extend step accepts exactly one new video with a valid workspace locator; anything else goes to review
     // (never re-sent), like the UI path. Candidates are fetched first so nothing ambiguous reaches the library.

@@ -23,6 +23,20 @@ afterEach(async () => {
 const VI_MARKS = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
 
 describe("AC-I18N-06 REST problem detail language", () => {
+  for (const locale of ["zh", "ja"] as const) {
+    it(`${locale}: REST respects caller language without changing the error code`, async () => {
+      h = makeHarness(); rig = await makeApi(h, { failDelayMs: 0 });
+      const wrong = rig.gen.slice(0, -2) + "zz";
+      const r = await rig.req("GET", "/v1/status", { token: wrong, headers: { "accept-language": locale } });
+      expect(r.status).toBe(401); expect(r.json.code).toBe("invalid_api_key");
+      expect(r.json.detail).toBe(tl(locale, "Khoá API sai hoặc đã bị thu hồi"));
+      expect(r.json.detail).toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
+      setLocale(locale);
+      const appLanguage = await rig.req("GET", "/v1/status", { token: wrong });
+      expect(appLanguage.json.detail).toBe(r.json.detail);
+    });
+  }
+
   it("Accept-Language en / vi / absent (app Vietnamese, then app English)", async () => {
     h = makeHarness();
     rig = await makeApi(h, { failDelayMs: 0 });
@@ -34,7 +48,7 @@ describe("AC-I18N-06 REST problem detail language", () => {
     expect(en.json.detail).toBe("Invalid or revoked API key");
     expect(vi.json.detail).toBe("Khoá API sai hoặc đã bị thu hồi");
     expect(none.json.detail).toBe("Khoá API sai hoặc đã bị thu hồi");
-    expect(zh.json.detail).toBe("API 密钥无效或已撤销");
+    expect(zh.json.detail).toBe("API 密钥无效或已被吊销");
     for (const r of [en, vi, zh, none]) expect(r.json).toMatchObject({ status: 401, code: "invalid_api_key", title: "Invalid API key" });
     setLocale("en");
     const appEn = await rig.req("GET", "/v1/status", { token: wrong });

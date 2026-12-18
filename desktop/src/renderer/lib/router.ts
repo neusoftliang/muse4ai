@@ -14,15 +14,19 @@ export type RouteMatch =
   | { name: "library"; assetId?: string }
   | { name: "accounts"; id?: string; panel?: "preview" | "takeover" | "login" }
   | { name: "settings"; tab: string }
-  | { name: "guide"; slug?: string };
+  | { name: "guide"; slug?: string }
+  /** Build 4.0 — /employees · /employees/tasks[/:code] (every task) · /employees/:id[/tasks/:code]. */
+  | { name: "employees"; id?: string; tab?: "tasks"; taskCode?: string };
 
 export const NAV = [
   { route: "/studio", label: "Studio", key: "1" },
-  { route: "/canvas", label: "Bảng sáng tạo", key: "8" },
+  { route: "/canvas", label: "Bảng sáng tạo", key: "9" },
   { route: "/queue", label: "Hàng chờ", key: "2" },
   { route: "/batch", label: "Hàng loạt", key: "3" },
   { route: "/library", label: "Thư viện", key: "4" },
   { route: "/accounts", label: "Tài khoản", key: "5" },
+  // Build 4.0: employees sit next to the accounts they work on; the shortcut is a new one so Ctrl+1…7 keep their places.
+  { route: "/employees", label: "Nhân viên", key: "8" },
   { route: "/settings/general", label: "Cài đặt", key: "6" },
   // Navigation order and shortcuts are independent.
   { route: "/guide", label: "Hướng dẫn", key: "7" },
@@ -30,7 +34,7 @@ export const NAV = [
 
 export function match(route: string): RouteMatch {
   const parts = route.split("?")[0].split("/").filter(Boolean);
-  const [a, b, c] = parts;
+  const [a, b, c, d] = parts;
   switch (a) {
     case "onboarding":
       return { name: "onboarding" };
@@ -53,6 +57,10 @@ export function match(route: string): RouteMatch {
       return { name: "settings", tab: b || "general" };
     case "guide":
       return b ? { name: "guide", slug: b } : { name: "guide" };
+    case "employees":
+      // An employee id starts with `em_`, so "tasks" in its place can only be the list of every task.
+      if (b === "tasks") return { name: "employees", tab: "tasks", taskCode: c };
+      return { name: "employees", id: b, taskCode: c === "tasks" ? d : undefined };
     default:
       return { name: "studio" };
   }

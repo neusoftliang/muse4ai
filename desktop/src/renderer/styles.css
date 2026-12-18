@@ -8,7 +8,8 @@
 
 /* Design tokens — docs/build-1.0/screens.md §1.2 (single source for colors, radii, motion). */
 @theme {
-  --font-sans: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  /* The CJK families follow the page language (html[lang]); Be Vietnam Pro has no CJK glyphs. */
+  --font-sans: "Be Vietnam Pro", "Segoe UI", var(--font-cjk, system-ui), system-ui, sans-serif;
   --font-mono: "JetBrains Mono", Consolas, monospace;
 
   --color-canvas: #f7f4ee;
@@ -93,7 +94,7 @@ body,
 #root {
   height: 100%;
 }
-html[lang="zh-CN"] {
+html[lang="zh-Hans"] {
   --font-sans: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
 }
 body {
@@ -224,4 +225,12 @@ html[data-motion="reduce"] *::after {
     background: Canvas;
     backdrop-filter: none;
   }
+}
+
+/* Build 5.2 — system fonts for Chinese and Japanese text (no bundled CJK font: each would add several MB). */
+html:lang(zh-Hans) {
+  --font-cjk: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC";
+}
+html:lang(ja) {
+  --font-cjk: "Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP";
 }

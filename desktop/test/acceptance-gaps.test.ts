@@ -99,7 +99,7 @@ describe("AC-ACC-09 — the same unexplained failure 3 times in 15 minutes", () 
     const t0 = h.clock.t;
     await h.coord.checkSession(A, true);
     expect(h.repo.getAccount(A)).toMatchObject({ state: "cooling_down", stateUntil: t0 + 120_000 });
-    expect(h.logs.find((log) => log.includes("session check failed"))).toContain('"message":');
+    expect(h.logs.find((log) => log.includes("session check failed"))).toContain('"reason":"fake session error"');
     h.clock.t += 5 * 60_000;
     await h.coord.checkSession(A);
     expect(h.repo.getAccount(A)).toMatchObject({ state: "cooling_down", stateUntil: h.clock.t + 120_000 });

@@ -12,6 +12,8 @@ export const SCREEN_HELP: readonly { prefix: string; slug: string }[] = [
   { prefix: "/batch", slug: "batches" },
   { prefix: "/library", slug: "library" },
   { prefix: "/accounts", slug: "accounts-and-limits" },
+  { prefix: "/employees/tasks", slug: "tasks-and-codes" },
+  { prefix: "/employees", slug: "employees" },
   { prefix: "/settings/proxy", slug: "proxies-and-modes" },
   { prefix: "/settings/run", slug: "proxies-and-modes" },
   { prefix: "/settings/api", slug: "connect-overview" },
@@ -30,7 +32,7 @@ export function helpSlugFor(path: string): string {
 
 /** Chapters in order, each with its articles in order (the Guide's table of contents). */
 export function guideDocuments(locale: AppLocale): readonly DocArticle[] {
-  return locale === "zh-CN" ? [...DOCS, DOC_CANVAS_ZH] : DOCS;
+  return locale === "zh" ? [...DOCS, DOC_CANVAS_ZH] : DOCS;
 }
 
 export function guideToc(locale: AppLocale = "en"): { id: string; order: number; title: DocArticle["title"]; docs: DocArticle[] }[] {

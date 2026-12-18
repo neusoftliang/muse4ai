@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { FakeAdapter, type FakeConfig } from "../src/main/adapter/fake";
 import { FakeVibesAdapter, type FakeVibesConfig } from "../src/main/adapter/vibes/fake";
-import { Coordinator, type LoginResult, type Notice } from "../src/main/coordinator";
+import { Coordinator, type CoordinatorDeps, type LoginResult, type Notice } from "../src/main/coordinator";
 import { openDatabase, type SqliteModule } from "../src/main/db";
 import { MediaStore, readImageSize } from "../src/main/media";
 import { defaultSettings, Repo } from "../src/main/repo";
@@ -83,6 +83,8 @@ export function makeHarness(
     vibesCfg?: (accountId: string) => FakeVibesConfig;
     /** Login windows resolve by themselves (default true = logged in at once); false = the test resolves them. */
     autoLogin?: boolean;
+    /** AC-HP-03 — inject the AccountManager result for a failed initial navigation. */
+    loginResult?: LoginResult;
     loginStepTimeoutMs?: number;
     /** Build 2.0 — give accounts a fake direct channel (HTTP path on). */
     gw?: (accountId: string) => FakeGwConfig;
@@ -91,6 +93,10 @@ export function makeHarness(
     freeMemBytes?: () => number;
     /** Current Muse-only product; old adapter tests explicitly retain their legacy fixture. */
     museOnly?: boolean;
+    /** Build 4.0 — told when an account has been removed (the employee service detaches its employee). */
+    accountRemoved?: (accountId: string) => void;
+    /** Build 4.0 — how employees and their tasks are joined to the coordinator (`staffHooks`, as in main.ts). */
+    hooks?: Partial<Pick<CoordinatorDeps, "accountRemoved" | "staffOf" | "jobChanged" | "accountChanged">>;
   } = {},
 ): Harness {
   const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "muse-test-"));
@@ -143,7 +149,7 @@ export function makeHarness(
     ui: {
       openLogin: (id, site = "muse") => {
         logins.push({ accountId: id, site });
-        if (opts.autoLogin !== false) return Promise.resolve(true);
+        if (opts.autoLogin !== false) return Promise.resolve(opts.loginResult ?? true);
         return new Promise<LoginResult>((resolve) => loginWaiters.set(`${id}:${site}`, resolve));
       },
       cancelLogin: (id, site) => {
@@ -183,6 +189,8 @@ export function makeHarness(
       : {}),
     uiPagesPerAccount: opts.uiPagesPerAccount,
     freeMemBytes: opts.freeMemBytes,
+    accountRemoved: opts.accountRemoved,
+    ...opts.hooks,
   });
   return {
     dir,

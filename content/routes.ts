@@ -1,4 +1,5 @@
 import { AGENTS, agentTitle } from "./agents";
+import { pick } from "./i18n";
 import { CHAPTERS } from "./chapters";
 import { DOCS } from "./docs";
 import { STATIC_PAGES, staticPage } from "./pages";
@@ -12,6 +13,9 @@ function seoTitle(title: L): L {
   return {
     en: title.en.length + SUFFIX.length <= 60 ? title.en + SUFFIX : title.en,
     vi: title.vi.length + SUFFIX.length <= 60 ? title.vi + SUFFIX : title.vi,
+    // Resolve at read time: routeByPath is shared/cached, while zh/ja dictionaries load on demand.
+    get zh() { const text = pick(title, "zh"); return text.length + SUFFIX.length <= 60 ? text + SUFFIX : text; },
+    get ja() { const text = pick(title, "ja"); return text.length + SUFFIX.length <= 60 ? text + SUFFIX : text; },
   };
 }
 

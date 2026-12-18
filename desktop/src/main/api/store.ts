@@ -2,6 +2,7 @@ import { API_LOG_MAX_ROWS, API_LOG_RETENTION_DAYS } from "../../shared/api/const
 import { keyPrefix } from "../../shared/api/keys";
 import { TERMINAL } from "../../shared/jobMachine";
 import type { ApiKeyView, ApiRequestLog, ApiScope, JobState } from "../../shared/types";
+import { parseApiScope } from "../../shared/api/scope";
 import type { Database } from "../db";
 
 // Storage for API keys (SHA-256 only, R24) and the request log (no secrets, R31). Same SQLite store, main process only.
@@ -22,7 +23,7 @@ const N = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const mapKey = (r: Row): ApiKeyRow => ({
   id: String(r.id),
   name: String(r.name),
-  scope: r.scope === "generate" ? "generate" : "read",
+  scope: parseApiScope(r.scope),
   tokenSha256: String(r.token_sha256),
   createdAt: Number(r.created_at),
   lastUsedAt: N(r.last_used_at),
@@ -92,7 +93,11 @@ export class ApiStore {
   recentRequests(limit = 50): ApiRequestLog[] {
     const rows = this.db
       .prepare(
-        `SELECT r.*, k.name AS key_name FROM api_requests r LEFT JOIN api_keys k ON k.id = r.key_id ORDER BY r.seq DESC LIMIT ?`,
+        // The caller is a key or a connected app (OAuth): both give a name, so the log never shows a nameless call
+        // for an app the user approved.
+        `SELECT r.*, COALESCE(k.name, o.name) AS key_name FROM api_requests r
+           LEFT JOIN api_keys k ON k.id = r.key_id LEFT JOIN oauth_clients o ON o.id = r.key_id
+          ORDER BY r.seq DESC LIMIT ?`,
       )
       .all(limit) as Row[];
     return rows.map((r) => ({

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { getLocale, setLocale, type Locale } from "@shared/i18n";
+import { getLocale, localeTag, setLocale, type Locale } from "@shared/i18n";
 import type { Snapshot } from "@shared/types";
 import { Sidebar, SystemBanners, TitleBar, Toasts } from "./components/Chrome";
 import { Confirm } from "./components/Overlay";
@@ -23,6 +23,7 @@ import { Settings } from "./screens/Settings";
 import { Studio } from "./screens/Studio";
 import { Canvas } from "./screens/Canvas";
 import { Guide } from "./screens/Guide";
+import { Employees } from "./screens/Employees";
 import { BridgeBanner } from "./screens/Execution";
 import { t } from "@shared/i18n";
 
@@ -102,7 +103,9 @@ function useLanguage(): Locale {
   const lang = useUi((s) => s.snap?.settings.language ?? getLocale());
   if (getLocale() !== lang) setLocale(lang);
   useEffect(() => {
-    document.documentElement.lang = lang;
+    document.documentElement.lang = localeTag(lang);
+    // The last screen-reader announcement was worded in the language before; it must not be read out in the new one.
+    setState({ live: "" });
   }, [lang]);
   return lang;
 }
@@ -120,10 +123,10 @@ export function App() {
   const [quitting, setQuitting] = useState(false);
 
   useHotkey((e) => {
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) {
+    const nav = e.ctrlKey && !e.shiftKey && !e.altKey ? NAV.find((n) => n.key === e.key) : undefined;
+    if (nav) {
       e.preventDefault();
-      const item = NAV.find((entry) => entry.key === e.key);
-      if (item) navigate(item.route);
+      navigate(nav.route);
     } else if (e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       navigate("/studio");
@@ -188,6 +191,9 @@ export function App() {
       break;
     case "guide":
       view = <Guide slug={r.slug} />;
+      break;
+    case "employees":
+      view = <Employees />;
       break;
     default:
       view = <Studio />;

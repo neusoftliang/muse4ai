@@ -72,6 +72,8 @@ export const CROSS_READ: Record<ExecPath, boolean> = {
 export interface AttachmentNeed {
   kind: "image" | "video" | "document";
   bytes: number;
+  /** Issue #27 — an image the app can re-encode to fit one inline request (PNG/JPEG), so its size never rules HTTP out. */
+  shrinkable?: boolean;
 }
 
 export interface JobNeedsInput {
@@ -116,7 +118,7 @@ export function jobNeeds(j: JobNeedsInput): Need[] {
 export function pathSupports(path: ExecPath, needs: Need[], caps: Record<ExecPath, Record<PathCapKey, boolean>> = PATH_CAPABILITIES): boolean {
   for (const n of needs) {
     if (!caps[path][n.cap]) return false;
-    if (path === "http" && n.attachment && n.attachment.bytes > HTTP_ATTACH_PROVEN_BYTES[n.attachment.kind]) return false;
+    if (path === "http" && n.attachment && n.attachment.bytes > HTTP_ATTACH_PROVEN_BYTES[n.attachment.kind] && !(n.attachment.kind === "image" && n.attachment.shrinkable)) return false;
   }
   return true;
 }

@@ -2,13 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, net, session, type Session, type WebContents } from "electron";
 import { CHROME_UA, MUSE } from "./adapter/muse/selectors";
-import { MuseDriver } from "./adapter/muse/driver";
+import { classifyLoadError, MuseDriver } from "./adapter/muse/driver";
 import { VibesDriver } from "./adapter/vibes/driver";
 import { isLoginPopupAllowed, isVibesAgeBlock, VIBES } from "./adapter/vibes/protocol";
 import type { MuseAdapter, ProxyTestResult, VibesAdapter } from "./adapter/types";
 import type { AccountUi, LoginResult, ProxyCreds } from "./coordinator";
 import { WebPage } from "./webpage";
 import { shouldThrottlePage, shouldUnloadPage } from "./idlePages";
+import type { SendTurn } from "../shared/execution";
 import type { Proxy, Site } from "../shared/types";
 import { classifyAuthMe } from "../shared/vibes";
 import type { ChannelPage } from "./adapter/muse/httpChannel";
@@ -16,6 +17,9 @@ import { GW_PAGE_URL } from "./adapter/muse/httpProtocol";
 import { UiWorkPool } from "./uiWorkPool";
 import { ExtraPages } from "./extraPages";
 import { configureMuseSession } from "./museInteraction";
+import { redact } from "../shared/redact";
+import { accountLoadErrorPage } from "./accountLoadError";
+import { acceptLanguageFor, getLocale, onLocaleChange } from "../shared/i18n";
 
 // One persistent session partition per account. Custom proxies have no direct fallback.
 // rev 6 (rules B32): the same partition holds two pages — Muse and Vibes — each in its own hidden window. Both use the
@@ -29,7 +33,7 @@ export interface AccountHost {
   onPreviewFrame(accountId: string, dataUrl: string): void;
   /** The account is working on a job (its page must stay loaded). */
   busy?(accountId: string): boolean;
-  beforeSend?(accountId: string, signal: AbortSignal): Promise<void>;
+  beforeSend?(accountId: string, signal: AbortSignal): Promise<SendTurn | void>;
   /** R39 — “Dùng Vibes cho tài khoản này”; while off nothing of this profile may reach Vibes. */
   vibesEnabled?(accountId: string): boolean;
   /** Which page of the account is in use right now (preview shows that one). */
@@ -135,6 +139,11 @@ export class AccountManager implements AccountUi {
       icon: this.host.icon,
       log: (level, msg, data) => this.host.log?.(level, msg, data),
     });
+    // Built-in browser pages follow the UI language: update every live account session on a switch
+    // (already-loaded pages pick it up on their next navigation/reload).
+    onLocaleChange((l) => {
+      for (const s of this.sessionOwner.keys()) s.setUserAgent(CHROME_UA(process.versions.chrome), acceptLanguageFor(l));
+    });
     this.idleTimer = setInterval(() => this.unloadIdlePages(), 30_000);
     this.idleTimer.unref?.();
     app.on("login", (event, wc, _details, authInfo, callback) => {
@@ -143,7 +152,14 @@ export class AccountManager implements AccountUi {
       if (!owner) return;
       const proxy = owner.kind === "account" ? this.host.proxyFor(owner.id) : this.host.getProxy(owner.id);
       if (!proxy) return;
-      const c = this.host.creds(proxy.id);
+      let c: ProxyCreds;
+      try {
+        c = this.host.creds(proxy.id);
+      } catch {
+        // The saved password does not open in this session (main/vault.ts): no credentials, so the proxy refuses
+        // and the account stops on its proxy — it never goes out directly.
+        return;
+      }
       if (c.username && c.password) {
         event.preventDefault();
         callback(c.username, c.password);
@@ -155,7 +171,7 @@ export class AccountManager implements AccountUi {
     const s = session.fromPartition(`persist:acc-${accountId}`);
     if (!this.sessionOwner.has(s)) {
       this.sessionOwner.set(s, { kind: "account", id: accountId });
-      s.setUserAgent(CHROME_UA(process.versions.chrome), "en-US,en;q=0.9");
+      s.setUserAgent(CHROME_UA(process.versions.chrome), acceptLanguageFor(getLocale()));
       configureMuseSession(s);
       // R39: the switch is read live, so turning Vibes off stops even a request already queued by a page.
       s.webRequest.onBeforeRequest({ urls: VIBES_BLOCK_URLS }, (_d, cb) => cb({ cancel: !(this.host.vibesEnabled?.(accountId) ?? false) }));
@@ -397,14 +413,20 @@ export class AccountManager implements AccountUi {
     this.resolveWaiter(key, false);
     const w = this.window(accountId, site);
     w.setTitle(`Đăng nhập ${SITE_NAME[site]} — ${this.host.alias(accountId)}`);
+    // AC-HP-01: show the real window before a potentially 45-second navigation; a bad proxy must not look like no click happened.
+    w.show();
+    w.focus();
     const page = this.page(accountId, site);
     try {
       await page.load(site === "vibes" ? VIBES.home : MUSE.home, 45_000);
     } catch (e) {
-      if (!/ERR_ABORTED/.test(String(e))) throw e;
+      if (!/ERR_ABORTED/.test(String(e))) {
+        const failure = classifyLoadError(e);
+        this.host.log?.("warn", "account login page failed", { site, error: redact(failure.message) });
+        if (!w.isDestroyed()) await w.webContents.loadURL(accountLoadErrorPage(site, failure.message)).catch(() => undefined);
+        return failure.cls === "PROXY_FAILED" ? "proxy_failed" : "load_failed";
+      }
     }
-    w.show();
-    w.focus();
     return new Promise<LoginResult>((resolve) => {
       let done = false;
       let busy = false;
@@ -486,9 +508,14 @@ export class AccountManager implements AccountUi {
   showTakeover(accountId: string, site: Site = "muse"): void {
     const w = this.window(accountId, site);
     w.setTitle(`Anh đang điều khiển ${SITE_NAME[site]} — ${this.host.alias(accountId)}`);
-    if (!w.webContents.getURL()) void this.page(accountId, site).load(site === "vibes" ? VIBES.home : MUSE.home, 45_000).catch(() => undefined);
     w.show();
     w.focus();
+    if (!w.webContents.getURL()) void this.page(accountId, site).load(site === "vibes" ? VIBES.home : MUSE.home, 45_000).catch(async (e) => {
+      if (/ERR_ABORTED/.test(String(e))) return;
+      const failure = classifyLoadError(e);
+      this.host.log?.("warn", "account takeover page failed", { site, error: redact(failure.message) });
+      if (!w.isDestroyed()) await w.webContents.loadURL(accountLoadErrorPage(site, failure.message)).catch(() => undefined);
+    });
   }
 
   hideTakeover(accountId: string): void {
@@ -557,7 +584,9 @@ export class AccountManager implements AccountUi {
       try {
         await win.webContents.loadURL(GW_PAGE_URL);
       } catch (e) {
-        // A non-2xx static page still gives the origin; only a navigation that never committed is fatal.
+        // A non-2xx static page still gives the origin; only a navigation that never committed is fatal here. A load
+        // that failed on the network also "commits" (Chromium's error page under this address): the channel checks
+        // the page's real origin before every connect and throws such a page away (ElectronHttpChannel.ensurePage).
         if (!win.webContents.getURL().startsWith("https://")) {
           this.channelWindows.delete(accountId);
           if (!win.isDestroyed()) win.destroy();
@@ -642,7 +671,12 @@ export class AccountManager implements AccountUi {
     await this.proxyInForce(accountId);
     const proxy = this.host.proxyFor(accountId);
     if (!proxy) return { status: 0, body: null };
-    const creds = this.host.creds(proxy.id);
+    let creds: ProxyCreds;
+    try {
+      creds = this.host.creds(proxy.id);
+    } catch {
+      return { status: 0, body: null };
+    }
     return new Promise((resolve) => {
       const req = net.request({ url, session: s, useSessionCookies: true, redirect: "manual" });
       const t = setTimeout(() => {

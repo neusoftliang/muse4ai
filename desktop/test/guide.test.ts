@@ -13,7 +13,8 @@ import { SERVER_INSTRUCTIONS } from "../src/shared/api/mcpProtocol";
 import { installSkill, safeRelative, skillTarget, SkillInstallError } from "../src/main/skillInstall";
 import { quotaPanelText } from "../src/shared/quota";
 import { setLocale, t } from "../src/shared/i18n";
-import { pickGuide } from "../src/renderer/lib/guideLocale";
+import { pick } from "@content/index";
+import { registerAllLocales } from "@content/locales/all";
 import { makeApi, mcpPost, modernMeta, type ApiRig } from "./apiHelpers";
 import { makeHarness, seedAccounts, type Harness } from "./helpers";
 
@@ -32,7 +33,7 @@ describe("Guide content (R3-APP.3–5)", () => {
 
   it("AC-APP-GUIDE-04: every article's 'Open this screen' route exists in the app router", async () => {
     const { match } = await import("../src/renderer/lib/router");
-    const expected: Record<string, string> = { "/studio": "studio", "/canvas": "canvas", "/queue": "queue", "/batch": "batches", "/batch/new": "batchNew", "/library": "library", "/accounts": "accounts", "/guide": "guide" };
+    const expected: Record<string, string> = { "/studio": "studio", "/canvas": "canvas", "/queue": "queue", "/batch": "batches", "/batch/new": "batchNew", "/library": "library", "/accounts": "accounts", "/employees": "employees", "/guide": "guide" };
     for (const r of APP_ROUTES) {
       const m = match(r);
       if (r.startsWith("/settings/")) expect(m, r).toEqual({ name: "settings", tab: r.split("/")[2] });
@@ -52,13 +53,14 @@ describe("Guide content (R3-APP.3–5)", () => {
   });
 
   it("Simplified Chinese guide articles can be found by their translated content", () => {
-    const index = buildIndex("en", (value) => pickGuide(value, "zh-CN"), guideDocuments("zh-CN"));
+    registerAllLocales();
+    const index = buildIndex("zh", guideDocuments("zh"));
     expect(search(index, "队列").map((entry) => entry.path)).toContain("/docs/queue");
     expect(search(index, "画布").map((entry) => entry.path)).toContain("/docs/canvas");
-    expect(guideOrder("zh-CN").find((entry) => entry.slug === "canvas")?.appRoute).toBe("/canvas");
+    expect(guideOrder("zh").find((entry) => entry.slug === "canvas")?.appRoute).toBe("/canvas");
     expect(guideOrder("en").some((entry) => entry.slug === "canvas")).toBe(false);
     expect(guideOrder("vi").some((entry) => entry.slug === "canvas")).toBe(false);
-    expect(pickGuide(doc("install")!.title, "zh-CN")).toBe("安装 Muse4AI");
+    expect(pick(doc("install")!.title, "zh")).toBe("安装 Muse4AI");
   });
 
   it("AC-APP-GUIDE-08: each main screen's '?' opens its own article", () => {
@@ -67,6 +69,8 @@ describe("Guide content (R3-APP.3–5)", () => {
     expect(helpSlugFor("/batch/new")).toBe("batches");
     expect(helpSlugFor("/library")).toBe("library");
     expect(helpSlugFor("/accounts?focus=a1")).toBe("accounts-and-limits");
+    expect(helpSlugFor("/employees")).toBe("employees");
+    expect(helpSlugFor("/employees/em_1/tasks")).toBe("employees");
     expect(helpSlugFor("/settings/api")).toBe("connect-overview");
     expect(helpSlugFor("/settings/proxy")).toBe("proxies-and-modes");
     expect(helpSlugFor("/settings/about")).toBe("open-source");
@@ -111,7 +115,8 @@ describe("Agent Skill install (R3-SKILL.6)", () => {
     const r = installSkill(home, files(), { replace: false });
     expect(r.target).toBe(path.join(home, ".claude", "skills", "muse4ai"));
     expect(r.replaced).toBe(false);
-    expect(r.files).toHaveLength(5);
+    expect(r.files).toHaveLength(Object.keys(SKILL_SOURCES).length);
+    expect(r.files).toHaveLength(6);
     for (const [name, text] of Object.entries(SKILL_SOURCES)) {
       const p = path.join(r.target, ...name.split("/").slice(1));
       expect(sha(fs.readFileSync(p)), name).toBe(sha(enc.encode(text)));
@@ -209,7 +214,7 @@ describe("MCP guide resource (R3-SKILL.8)", () => {
     expect(text.startsWith("# Muse4AI")).toBe(true);
     expect(text).not.toContain("description:");
     const tools = await client.listTools();
-    expect(tools.tools.map((x) => x.name).sort()).toEqual(["muse_cancel_job", "muse_chat", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
+    expect(tools.tools.map((x) => x.name).sort()).toEqual(["muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
     await expect(client.readResource({ uri: "muse4ai://nope" })).rejects.toThrow(/Unknown resource/);
   });
 

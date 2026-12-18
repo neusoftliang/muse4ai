@@ -8,6 +8,7 @@ import {
   blocks,
   buildIndex,
   doc,
+  pick,
   parseInline,
   search,
   shot,
@@ -17,6 +18,7 @@ import {
   type Credit,
   type DocArticle,
   type Inline,
+  type StepTable,
 } from "@content/index";
 import { agentInstructions } from "@content/agentPrompt";
 import { CANVAS_SHOTS_ZH } from "@content/docs/canvas";
@@ -25,7 +27,6 @@ import { getLocale, t, type Locale } from "@shared/i18n";
 import type { ApiStatus } from "@shared/types";
 import { Confirm, Dialog } from "../components/Overlay";
 import { Button, IconButton, TextInput } from "../components/ui";
-import { guideSourceLocale, pickGuide as pick } from "../lib/guideLocale";
 import { act, call } from "../lib/api";
 import { useHotkey, useWindowWidth } from "../lib/hooks";
 import { navigate } from "../lib/router";
@@ -77,7 +78,7 @@ export function Guide({ slug }: { slug?: string }) {
   });
 
   const openLink = (href: string) => {
-    const r = resolveGuideLink(href, guideSourceLocale(locale));
+    const r = resolveGuideLink(href, locale);
     if (!r) return;
     if (r.kind === "guide") navigate(r.route);
     else setAsk({ url: r.url });
@@ -186,7 +187,7 @@ function Toc({ toc, locale, current }: { toc: ReturnType<typeof guideToc>; local
 }
 
 function SearchResults({ query, locale, current }: { query: string; locale: Locale; current?: string }) {
-  const index = useMemo(() => buildIndex(guideSourceLocale(locale), (value) => pick(value, locale), guideDocuments(locale)).filter((e) => e.kind === "doc"), [locale]);
+  const index = useMemo(() => buildIndex(locale, guideDocuments(locale)).filter((e) => e.kind === "doc"), [locale]);
   const hits = search(index, query, 20);
   const slugOf = (path: string) => path.replace(/^\/docs\//, "");
   if (hits.length === 0) {
@@ -257,7 +258,7 @@ function Article({ d, locale, onOpenLink, onWeb }: { d: DocArticle; locale: Loca
           </Button>
         )}
         {doc(d.slug) && (
-          <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, guideSourceLocale(locale)))}>
+          <Button size="sm" variant="quiet" icon={<ExternalLink className="size-4" />} onClick={() => onWeb(webDocUrl(d.slug, locale))}>
             {t("Xem trên web")}
           </Button>
         )}
@@ -284,6 +285,7 @@ function Article({ d, locale, onOpenLink, onWeb }: { d: DocArticle; locale: Loca
               {stepTitle(pick(s.title, locale))}
             </h3>
             <Body text={pick(s.body, locale)} render={rich} />
+            {s.table && <RefTable table={s.table} locale={locale} render={rich} />}
             {s.code && <Code block={s.code} locale={locale} />}
             {s.shot && <Shot id={s.shot} locale={locale} />}
           </li>
@@ -402,7 +404,7 @@ function Body({ text, render, small }: { text: string; render: (s: string) => Re
 }
 
 function Rich({ text, locale, seen, onOpenLink }: { text: string; locale: Locale; seen: Set<string>; onOpenLink: (href: string) => void }) {
-  const tokens: Inline[] = withTerms(parseInline(text), guideSourceLocale(locale), seen);
+  const tokens: Inline[] = withTerms(parseInline(text), locale, seen);
   return (
     <>
       {tokens.map((x, i) => {
@@ -441,6 +443,38 @@ function Rich({ text, locale, seen, onOpenLink }: { text: string; locale: Locale
   );
 }
 
+/** A step's reference table. Wide rows scroll inside its own panel, which a keyboard can focus and scroll. */
+function RefTable({ table, locale, render }: { table: StepTable; locale: Locale; render: (s: string) => ReactNode }) {
+  const caption = pick(table.caption, locale);
+  return (
+    <div role="region" aria-label={caption} tabIndex={0} className="mt-3 max-w-full overflow-x-auto rounded-md border border-line bg-surface">
+      <table className="w-full border-collapse text-left text-sm leading-snug text-ink" data-selectable>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-line bg-ink/5">
+            {table.head.map((h, i) => (
+              <th key={i} scope="col" className="whitespace-nowrap px-3.5 py-2 text-xs font-semibold text-ink-2">
+                {pick(h, locale)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((r, i) => (
+            <tr key={i} className="border-b border-line last:border-b-0">
+              {r.map((c, j) => (
+                <td key={j} className="px-3.5 py-1.5 align-top [&_code]:whitespace-nowrap">
+                  {render(pick(c, locale))}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Code({ block, locale }: { block: CodeBlock; locale: Locale }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -468,8 +502,8 @@ function Code({ block, locale }: { block: CodeBlock; locale: Locale }) {
 }
 
 function Shot({ id, locale }: { id: string; locale: Locale }) {
-  const shared = shot(id, guideSourceLocale(locale));
-  const localized = locale === "zh-CN" ? CANVAS_SHOTS_ZH[id] : undefined;
+  const shared = shot(id, locale);
+  const localized = locale === "zh" ? CANVAS_SHOTS_ZH[id] : undefined;
   const s = localized ?? shared;
   const url = localized ? CHINESE_SHOT_URLS[`${id}.zh-CN.webp`] : shared && SHOT_URLS[shared.file];
   const [open, setOpen] = useState(false);
