@@ -1,4 +1,5 @@
 import { BrowserWindow, screen, WebContentsView, type BrowserWindowConstructorOptions, type HandlerDetails, type Input, type Rectangle, type Session, type WebContents, type WindowOpenHandlerResponse } from "electron";
+import { attachMuseInteraction } from "./museInteraction";
 import {
   addTab,
   closeTab,
@@ -161,7 +162,11 @@ export class ExtraPages {
    * Wires a page's window.open. `interactive` says whether the page is in front of the user (R148): the account's Muse
    * window only while shown; popups and tabs always. `owner` is the window a popup of this page belongs to.
    */
-  attach(accountId: string, wc: WebContents, interactive: () => boolean, owner: () => BrowserWindow | null): void {
+  attach(accountId: string, wc: WebContents, interactive: () => boolean, owner: () => BrowserWindow | null, active = interactive): void {
+    attachMuseInteraction(wc, () => {
+      const win = owner();
+      return alive(win) && win.isVisible() && !win.isMinimized() && active() ? win : null;
+    });
     wc.setWindowOpenHandler((d) => this.onOpen(accountId, d, interactive, owner));
     // Every window Electron creates for an attached page is one of our popups (tabs use createWindow, no event).
     wc.on("did-create-window", (child) => this.adoptPopup(accountId, child));
@@ -258,7 +263,7 @@ export class ExtraPages {
     const tab: Tab = { id, view, title: "", host: urlParts(wc.getURL() || "").host, loading: true, icon: null, iconKey: "" };
     x.tabs.set(id, tab);
     wc.setWebRTCIPHandlingPolicy(WEBRTC);
-    this.attach(accountId, wc, () => true, () => x.win);
+    this.attach(accountId, wc, () => true, () => x.win, () => x.state.active === id);
     wc.on("page-title-updated", (_e, title) => {
       tab.title = title;
       this.refresh(accountId);

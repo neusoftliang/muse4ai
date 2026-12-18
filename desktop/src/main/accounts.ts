@@ -15,6 +15,7 @@ import type { ChannelPage } from "./adapter/muse/httpChannel";
 import { GW_PAGE_URL } from "./adapter/muse/httpProtocol";
 import { UiWorkPool } from "./uiWorkPool";
 import { ExtraPages } from "./extraPages";
+import { configureMuseSession } from "./museInteraction";
 
 // One persistent session partition per account. Custom proxies have no direct fallback.
 // rev 6 (rules B32): the same partition holds two pages — Muse and Vibes — each in its own hidden window. Both use the
@@ -155,9 +156,7 @@ export class AccountManager implements AccountUi {
     if (!this.sessionOwner.has(s)) {
       this.sessionOwner.set(s, { kind: "account", id: accountId });
       s.setUserAgent(CHROME_UA(process.versions.chrome), "en-US,en;q=0.9");
-      s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-      s.setPermissionCheckHandler(() => false);
-      s.on("will-download", (e) => e.preventDefault());
+      configureMuseSession(s);
       // R39: the switch is read live, so turning Vibes off stops even a request already queued by a page.
       s.webRequest.onBeforeRequest({ urls: VIBES_BLOCK_URLS }, (_d, cb) => cb({ cancel: !(this.host.vibesEnabled?.(accountId) ?? false) }));
       this.trackProxy(accountId, s);
