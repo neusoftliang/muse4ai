@@ -8,15 +8,15 @@ export type Media = { key: string; title: string; type: "image" | "video"; refer
 export type Source = { nodeId: string; media: Media };
 export type MediaUpload = { name: string; kind: "image" | "video"; status: "uploading" | "failed"; error?: string };
 export type CanvasNode = Point & { id: string; title: string } & (
-  | { type: "media"; media?: Media; upload?: MediaUpload }
-  | { type: "image" | "video"; prompt: Prompt; inputs: Source[]; linkedNodes?: string[]; uploaded?: Media }
+  | { type: "media"; media?: Media; upload?: MediaUpload; prompt?: Prompt; accountPref?: string }
+  | { type: "image" | "video"; prompt: Prompt; inputs: Source[]; linkedNodes?: string[]; uploaded?: Media; accountPref?: string }
 );
 export type GenerationNode = Extract<CanvasNode, { prompt: Prompt }>;
 export type Run = {
   requestId: string;
   nodeId: string;
   jobId?: string;
-  input: { kind: "image" | "video"; mode: "text" | "reference"; prompt: string; referenceIds: string[] };
+  input: { kind: "image" | "video"; mode: "text" | "reference"; prompt: string; referenceIds: string[]; accountPref?: string };
 };
 export type Board = { id: string; name: string; nodes: CanvasNode[]; view: Point & { zoom: number }; runs: Run[] };
 

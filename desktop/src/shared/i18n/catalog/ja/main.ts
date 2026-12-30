@@ -383,4 +383,5 @@ export default {
   "quá thời gian giải mã": "デコードがタイムアウトしました",
   "video lỗi giải mã": "動画のデコードに失敗しました",
   "Không mở được bí mật đã lưu: kho khoá của máy không sẵn sàng trong phiên này, hoặc dữ liệu thuộc tài khoản máy khác": "保存済みのシークレットを開けません。このセッションではこのコンピューターのキーストアを利用できないか、データが別のユーザーアカウントに属しています",
+  "Ngày hết hạn mức video không hợp lệ": "動画クォータの使い切り日が無効です",
 } satisfies Catalog;

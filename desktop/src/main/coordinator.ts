@@ -7,6 +7,7 @@ import { onGenericFailure, onQuotaLimit, isExpiredTimedState, acceptsWork, ACCOU
 import { enabledCapabilities, VERIFIED_CAPABILITIES, VIBES_CAPABILITIES } from "../shared/capabilities";
 import { COOLDOWN_MS, FAIL_LIMIT, FAIL_WINDOW_MS, QUOTA_AUTO_READS_MAX } from "../shared/constants";
 import { failQuotaRead, mergeQuotaRead, quotaBlock, quotaRank, quotaReadReason, quotaView, quotaWantsStartupRead } from "../shared/quota";
+import { parseVideoQuotaDate } from "../shared/videoQuota";
 import { autoWorkOf, ROTATION_NOTES, rotationWaitNote, type AutoWork } from "../shared/employee/accounts";
 import { isTaskTurnRequest } from "../shared/employee/tasks";
 import {
@@ -2367,6 +2368,16 @@ export class Coordinator {
     this.repo.updateAccount(id, { mediaWhenStaffed: !!on });
     this.emitAccount(id);
     this.requestSchedule();
+    return this.accountView(id)!;
+  }
+
+  /** Manual mark: video quota ran out on this local calendar day; the card counts 7 days from it. */
+  setVideoQuotaExhausted(id: string, exhaustedOn: string): Account {
+    this.mustAccount(id);
+    const day = parseVideoQuotaDate(exhaustedOn);
+    if (!day) throw new CommandError("Ngày hết hạn mức video không hợp lệ");
+    this.repo.updateAccount(id, { videoQuotaExhaustedOn: day });
+    this.emitAccount(id);
     return this.accountView(id)!;
   }
 

@@ -55,7 +55,7 @@ export const COMMANDS = {
   "win.close": z.object({}),
 
   "job.create": jobCreate,
-  "canvas.createJob": jobCreate.omit({ repeat: true, accountPref: true, site: true }).extend({ clientRequestId: z.string().uuid() }),
+  "canvas.createJob": jobCreate.omit({ repeat: true, accountPref: true, site: true }).extend({ clientRequestId: z.string().uuid(), accountPref: accountPref.optional() }),
   "job.cancel": z.object({ jobId: id }),
   "job.retry": z.object({ jobId: id }),
   "job.retryNow": z.object({ jobId: id }),
@@ -108,6 +108,7 @@ export const COMMANDS = {
   "account.add": z.object({ alias: z.string().max(100), avatar: z.number().int().min(0).max(7), proxyId: z.string().max(100).nullable().optional(), mediaWhenStaffed: z.boolean().optional() }),
   /** AC-ROT-03 — “Vẫn dùng để tạo ảnh/video” on an account's card. */
   "account.setMediaWhenStaffed": z.object({ id, on: z.boolean() }),
+  "account.setVideoQuotaExhausted": z.object({ id, exhaustedOn: z.string().max(10) }),
   "account.rename": z.object({ id, alias: z.string().max(100), avatar: z.number().int().min(0).max(7).optional() }),
   "account.remove": z.object({ id, force: z.boolean().optional() }),
   "account.pause": z.object({ id }),

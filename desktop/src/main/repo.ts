@@ -90,6 +90,7 @@ const ACC_COLS: Record<string, string> = {
   maxConcurrent: "max_concurrent",
   uiMaxConcurrent: "ui_max_concurrent",
   mediaWhenStaffed: "media_when_staffed",
+  videoQuotaExhaustedOn: "video_quota_exhausted_on",
 };
 const PROXY_COLS: Record<string, string> = {
   label: "label",
@@ -348,6 +349,7 @@ export class Repo {
     maxConcurrent: r.max_concurrent === undefined || r.max_concurrent === null ? EXEC_DEFAULTS.maxConcurrent : Number(r.max_concurrent),
     uiMaxConcurrent: r.ui_max_concurrent === undefined || r.ui_max_concurrent === null ? EXEC_DEFAULTS.uiMaxConcurrent : Number(r.ui_max_concurrent),
     mediaWhenStaffed: Number(r.media_when_staffed ?? 0) === 1,
+    videoQuotaExhaustedOn: typeof r.video_quota_exhausted_on === "string" && r.video_quota_exhausted_on ? r.video_quota_exhausted_on : null,
     vibes: this.mapVibes(r),
     createdAt: Number(r.created_at),
     rev: Number(r.rev),

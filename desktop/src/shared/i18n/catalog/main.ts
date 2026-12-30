@@ -402,4 +402,5 @@ export default {
   "video lỗi giải mã": "video decoding failed",
   // main/vault.ts — Build 4.0 AC-LNX-03
   "Không mở được bí mật đã lưu: kho khoá của máy không sẵn sàng trong phiên này, hoặc dữ liệu thuộc tài khoản máy khác": "Could not open a saved secret: this computer's key store is not available in this session, or the data belongs to another user account",
+  "Ngày hết hạn mức video không hợp lệ": "The video quota exhaustion date is invalid",
 } satisfies Catalog;

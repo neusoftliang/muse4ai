@@ -23,7 +23,7 @@ const WIDTH = 300;
 const PREVIEW_CENTER = 118;
 const labels = { image: (n: number) => t("Ảnh tham chiếu {n}", { n }), get video() { return t("Video nguồn"); } };
 type Gesture =
-  | { type: "move"; start: Point; ids: string[]; node: CanvasNode }
+  | { type: "move"; start: Point; ids: string[]; node: CanvasNode; button: number; dragging: boolean; rename: boolean }
   | { type: "pan"; start: Point; origin: Point }
   | { type: "box"; start: Point }
   | { type: "wire"; nodeId: string; start: Point; dragging: boolean };
@@ -79,9 +79,10 @@ function MediaPreview({ media, onActivate, openToken, onVideo, onPlayback }: { m
         <video ref={onVideo} src={media.url} controls autoPlay preload="metadata" onPlay={() => onPlayback?.(true)} onPause={() => onPlayback?.(false)} onEnded={() => onPlayback?.(false)} />
         <div className="canvas-video-hit" onClick={(event) => { event.stopPropagation(); onActivate?.(); }} />
       </> :
-        <div className="canvas-media-preview">
-          {thumbId && !thumbFailed && <img src={thumbUrl(thumbId)} alt="" loading="lazy" onError={() => setThumbFailed(true)} />}
-        </div> :
+        <button type="button" className="canvas-image-preview" onClick={reveal}
+          aria-label={onActivate ? t("Mô tả nội dung cần tạo") : t("Phát video")}>
+          {thumbId && !thumbFailed && <img src={thumbUrl(thumbId)} alt="" loading="lazy" draggable={false} onError={() => setThumbFailed(true)} />}
+        </button> :
       <button type="button" className="canvas-image-preview" onClick={reveal}
         aria-label={onActivate ? t("Mô tả nội dung cần tạo") : t("Xem ảnh")}>
         <img src={thumbId && !thumbFailed ? thumbUrl(thumbId) : media.url} alt={media.title} loading="lazy" draggable={false} onError={() => setThumbFailed(true)} />
@@ -213,6 +214,7 @@ function Workspace({ board }: { board: Board }) {
   const viewRef = useRef(view);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const gesture = useRef<Gesture | undefined>(undefined);
+  const suppressClick = useRef(false);
   const [point, setPoint] = useState<Point | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
@@ -232,6 +234,7 @@ function Workspace({ board }: { board: Board }) {
   const promptCard = useRef<HTMLElement>(null);
   const locked = useRef(new Set<string>());
   const connected = useUi((state) => state.connected);
+  const accounts = useUi((state) => state.snap?.accounts ?? []);
   const chatConfig = useUi((state) => {
     const snap = state.snap;
     return snap ? `${snap.settings.bridgeHttpEnabled}:${snap.accounts.map(({ id, execMode }) => `${id}/${execMode}`).join(",")}` : "";
@@ -418,7 +421,7 @@ function Workspace({ board }: { board: Board }) {
         position.y += 250;
       }
       placed = position;
-      return [...nodes, { id, type, title: nodeTitle(type), prompt: [], inputs: [], linkedNodes: from ? [from.id] : undefined, ...position }];
+      return [...nodes, { id, type, title: nodeTitle(type), prompt: [], inputs: [], accountPref: "auto", linkedNodes: from ? [from.id] : undefined, ...position }];
     });
     if (!from && placed) showInView(placed);
     setSelected([id]);
@@ -607,7 +610,7 @@ function Workspace({ board }: { board: Board }) {
       const run: Run = {
         requestId: crypto.randomUUID(),
         nodeId: node.id,
-        input: { kind: node.type, mode: referenceIds.length ? "reference" : "text", prompt, referenceIds },
+        input: { kind: node.type, mode: referenceIds.length ? "reference" : "text", prompt, referenceIds, accountPref: node.accountPref || "auto" },
       };
       updateBoard(board.id, (item) => ({ ...item, runs: [...item.runs, run] }));
       try {
@@ -627,6 +630,47 @@ function Workspace({ board }: { board: Board }) {
     }
   }
 
+  function videoMediaSource(node: Extract<CanvasNode, { type: "media" }>): Source | null {
+    if (node.media?.type !== "video") return null;
+    return { nodeId: node.id, media: { ...node.media, key: `node:${node.id}`, title: node.title } };
+  }
+
+  function generationInputs(node: GenerationNode): Source[] {
+    const linked = (node.linkedNodes ?? []).flatMap((id) => {
+      const media = outputs.get(id);
+      return media ? [{ nodeId: id, media: { ...media, key: `node:${id}`, title: nodesById.get(id)?.title ?? media.title } }] : [];
+    });
+    return [...node.inputs, ...(node.uploaded ? [{ nodeId: node.id, media: node.uploaded }] : []), ...linked];
+  }
+
+  async function generateFromVideoMedia(mediaNode: Extract<CanvasNode, { type: "media" }>, prompt: GenerationNode["prompt"]) {
+    const source = videoMediaSource(mediaNode);
+    if (!source) return;
+    const accountPref = mediaNode.accountPref || "auto";
+    let target = board.nodes.find((item): item is GenerationNode => item.type === "video" && (item.linkedNodes ?? []).includes(mediaNode.id));
+    if (!target) {
+      const id = crypto.randomUUID();
+      const spacing = WIDTH + 96;
+      const position = { x: mediaNode.x + spacing, y: mediaNode.y };
+      while (board.nodes.some((node) => Math.abs(node.x - position.x) < WIDTH + 20 && Math.abs(node.y - position.y) < 240)) position.y += 250;
+      target = { id, type: "video", title: nodeTitle("video"), prompt, inputs: [], accountPref, linkedNodes: [mediaNode.id], ...position };
+      const created = target;
+      edit((nodes) => [...nodes.map((item) => item.id === mediaNode.id && item.type === "media" ? { ...item, prompt, accountPref } : item), created]);
+      showInView(position);
+    } else {
+      const linkedNodes = [mediaNode.id, ...(target.linkedNodes ?? []).filter((id) => id !== mediaNode.id)];
+      const next = { ...target, prompt, accountPref, linkedNodes };
+      target = next;
+      edit((nodes) => nodes.map((item) => {
+        if (item.id === mediaNode.id && item.type === "media") return { ...item, prompt, accountPref };
+        if (item.id === next.id && item.type === "video") return next;
+        return item;
+      }));
+    }
+    const inputs = [source, ...generationInputs(target).filter((item) => item.nodeId !== mediaNode.id)];
+    await generate({ ...target, prompt, accountPref }, inputs);
+  }
+
   function startBlank(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (target.closest(".canvas-node,.canvas-dock,.canvas-history")) return;
@@ -642,10 +686,12 @@ function Workspace({ board }: { board: Board }) {
   function startNode(event: ReactPointerEvent, node: CanvasNode) {
     if (event.button !== 0) return;
     event.stopPropagation();
+    event.preventDefault();
+    suppressClick.current = false;
     const ids = event.shiftKey ? [...new Set([...selected, node.id])] : selected.includes(node.id) ? selected : [node.id];
     setSelected(ids);
     const start = { x: event.clientX, y: event.clientY };
-    gesture.current = { type: "move", start, ids, node };
+    gesture.current = { type: "move", start, ids, node, button: event.button, dragging: false, rename: event.target instanceof HTMLInputElement };
     setPoint(start);
     viewport.current?.focus({ preventScroll: true });
     viewport.current?.setPointerCapture(event.pointerId);
@@ -663,10 +709,10 @@ function Workspace({ board }: { board: Board }) {
     const current = gesture.current;
     if (!current) return;
     const next = { x: event.clientX, y: event.clientY };
-    if (current.type === "wire" && !current.dragging) {
+    if ((current.type === "wire" || current.type === "move") && !current.dragging) {
       if (Math.hypot(next.x - current.start.x, next.y - current.start.y) < 5) return;
       current.dragging = true;
-      setMenuNodeId(null);
+      if (current.type === "wire") setMenuNodeId(null);
     }
     setPoint(next);
     if (current.type === "wire" && current.dragging) {
@@ -689,10 +735,14 @@ function Workspace({ board }: { board: Board }) {
     setPoint(null);
     setWireHover(null);
     const delta = { x: (event.clientX - current.start.x) / view.zoom, y: (event.clientY - current.start.y) / view.zoom };
+    const moved = Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) >= 5;
     if (current.type === "move") {
-      if (delta.x || delta.y) {
+      if (moved) {
+        suppressClick.current = true;
         edit((nodes) => nodes.map((node) => current.ids.includes(node.id) ? { ...node, x: node.x + delta.x, y: node.y + delta.y } : node));
-      } else if (current.node.type !== "media") {
+      } else if (current.rename) {
+        document.querySelector<HTMLInputElement>(`[data-node="${current.node.id}"] .canvas-node-head input`)?.focus();
+      } else if (current.button === 0 && (current.node.type !== "media" || current.node.media?.type === "video")) {
         setPromptNodeId(current.node.id);
       }
     } else if (current.type === "box") {
@@ -720,7 +770,13 @@ function Workspace({ board }: { board: Board }) {
     const wheel = (event: WheelEvent) => {
       if ((event.target as HTMLElement).closest(".canvas-prompt,.canvas-mentions,.canvas-node-body,.canvas-history")) return;
       event.preventDefault();
-      zoomBy(Math.exp(-event.deltaY * 0.002), { x: event.clientX, y: event.clientY });
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 800 : 1;
+      if (event.ctrlKey) {
+        zoomBy(Math.exp(-event.deltaY * scale * 0.01), { x: event.clientX, y: event.clientY });
+        return;
+      }
+      const current = viewRef.current;
+      rememberView({ zoom: current.zoom, x: current.x - event.deltaX * scale, y: current.y - event.deltaY * scale });
     };
     target.addEventListener("wheel", wheel, { passive: false });
     return () => target.removeEventListener("wheel", wheel);
@@ -741,7 +797,7 @@ function Workspace({ board }: { board: Board }) {
   }
 
   const current = gesture.current;
-  const positions = new Map(board.nodes.map((node) => [node.id, current?.type === "move" && point && current.ids.includes(node.id)
+  const positions = new Map(board.nodes.map((node) => [node.id, current?.type === "move" && current.dragging && point && current.ids.includes(node.id)
     ? { x: node.x + (point.x - current.start.x) / view.zoom, y: node.y + (point.y - current.start.y) / view.zoom }
     : node]));
   const wire = (from: Point, to: Point) => {
@@ -901,10 +957,28 @@ function Workspace({ board }: { board: Board }) {
         const menuOpen = menuNodeId === node.id;
         const menuOnLeft = rect && (pos.x + WIDTH + 220) * view.zoom + view.x > rect.width;
         const wireFromHere = current?.type === "wire" && current.nodeId === node.id;
-        const promptOpen = promptNodeId === node.id;
-        const panelWidth = Math.min(456, Math.max(WIDTH, (rect?.width ?? 456) / view.zoom - 24));
-        const panelOverhang = rect ? Math.max(0, Math.min(panelWidth - WIDTH, pos.x + panelWidth - (rect.width - view.x) / view.zoom + 12)) : 0;
-        const references: PromptReference[] = node.type === "media" ? [] : [
+        const videoMedia = node.type === "media" && node.media?.type === "video";
+        const mediaSource = node.type === "media" ? videoMediaSource(node) : null;
+        const promptTarget = videoMedia
+          ? board.nodes.find((item): item is GenerationNode => item.type === "video" && (item.linkedNodes ?? []).includes(node.id))
+          : undefined;
+        const promptRuns = promptTarget ? board.runs.filter((run) => run.nodeId === promptTarget.id) : runs;
+        const promptPending = promptRuns.find((run) => !run.jobId && !details[run.requestId]);
+        const promptRunning = promptRuns.some((run) => {
+          const detail = details[run.requestId];
+          return detail ? !TERMINAL.has(detail.job.state) : !!run.jobId;
+        });
+        const promptBusy = promptTarget ? preparing.includes(promptTarget.id) : busy;
+        const promptOpen = promptNodeId === node.id && (node.type !== "media" || videoMedia);
+        const panelWidth = Math.min(640, Math.max(WIDTH, (rect?.width ?? 640) / view.zoom - 24));
+        const centeredLeft = pos.x + (WIDTH - panelWidth) / 2;
+        const minLeft = rect ? (12 - view.x) / view.zoom : centeredLeft;
+        const maxLeft = rect ? (rect.width - 12 - view.x) / view.zoom - panelWidth : centeredLeft;
+        const panelLeft = Math.min(Math.max(centeredLeft, minLeft), Math.max(minLeft, maxLeft));
+        const panelShift = panelLeft - pos.x;
+        const references: PromptReference[] = videoMedia && mediaSource ? [{
+          key: mediaSource.media.key, title: mediaSource.media.title, type: "video", media: mediaSource.media,
+        }] : node.type === "media" ? [] : [
           ...node.inputs.map(({ media }, index) => ({
             key: media.key, title: media.title, type: media.type, media,
             onMoveUp: index > 0 ? () => inputOrder(node, index, -1) : undefined,
@@ -930,23 +1004,43 @@ function Workspace({ board }: { board: Board }) {
           setSelected([node.id]);
           setPromptNodeId(node.id);
         };
+        const clickOpen = () => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          openPrompt();
+        };
         return <article key={node.id} data-node={node.id} ref={promptOpen ? promptCard : undefined}
           className={`canvas-node ${selected.includes(node.id) ? "is-selected" : ""} ${menuOpen || wireFromHere ? "is-connecting" : ""} ${promptOpen ? "is-editing" : ""} ${wireHover?.id === node.id ? (wireHover.ok ? "is-wire-target" : "is-wire-blocked") : ""}`} style={{ left: pos.x, top: pos.y }}
-          tabIndex={node.type === "media" ? undefined : 0}
+          tabIndex={node.type === "media" && !videoMedia ? undefined : 0}
           aria-label={node.title}
+          onContextMenu={(event) => event.preventDefault()}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            const target = event.target;
+            if (target instanceof Element && target.closest(".canvas-node-body,input,.canvas-media-actions,.canvas-node-connect,.canvas-upload")) return;
+            startNode(event, node);
+          }}
           onClick={(event) => {
             const target = event.target;
-            if (node.type !== "media" && !promptOpen && target instanceof Element && event.currentTarget.contains(target) &&
-              !target.closest("button,video")) openPrompt();
+            if ((node.type !== "media" || videoMedia) && !promptOpen && target instanceof Element && event.currentTarget.contains(target) &&
+              !target.closest("button,video,input")) clickOpen();
           }}
           onKeyDown={(event) => {
-            if (node.type === "media" || event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+            if ((node.type === "media" && !videoMedia) || event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
             event.preventDefault();
             openPrompt();
           }}>
           <div className="canvas-node-head" onPointerDown={(event) => startNode(event, node)}>
             <Icon size={17} aria-hidden />
-            <input aria-label={t("Tên nút")} defaultValue={node.title} key={node.title} onPointerDown={(event) => event.stopPropagation()} onFocus={() => setSelected([node.id])} onBlur={(event) => {
+            <input aria-label={t("Tên nút")} defaultValue={node.title} key={node.title} onPointerDown={(event) => {
+              if (document.activeElement === event.currentTarget) {
+                event.stopPropagation();
+                return;
+              }
+              startNode(event, node);
+            }} onFocus={() => setSelected([node.id])} onBlur={(event) => {
               const title = event.target.value.trim() || node.title;
               event.target.value = title;
               if (title !== node.title) edit((nodes) => nodes.map((item) => {
@@ -961,7 +1055,7 @@ function Workspace({ board }: { board: Board }) {
             <button type="button" title={t("Xoá nút")} onPointerDown={(event) => event.stopPropagation()} onClick={() => remove([node.id])}><X size={15} /></button>
           </div>
           <div className="canvas-preview">
-            {preview ? <MediaPreview key={preview.key} media={preview} openToken={previewOpen?.id === node.id ? previewOpen.n : 0} onActivate={node.type !== "media" && !promptOpen ? openPrompt : undefined}
+            {preview ? <MediaPreview key={preview.key} media={preview} openToken={previewOpen?.id === node.id ? previewOpen.n : 0} onActivate={(node.type !== "media" || videoMedia) && !promptOpen ? clickOpen : undefined}
               onVideo={preview.type === "video" ? (element) => { if (element) videos.current.set(node.id, element); else videos.current.delete(node.id); } : undefined}
               onPlayback={preview.type === "video" ? (value) => setPlaying((current) => current[node.id] === value ? current : { ...current, [node.id]: value }) : undefined} /> : upload ? <div className="canvas-placeholder canvas-upload-state">
               {upload.status === "uploading" ? <span className="canvas-drop" aria-hidden /> : <div><Icon size={36} aria-hidden /><Sparkles size={17} aria-hidden /></div>}
@@ -1028,15 +1122,22 @@ function Workspace({ board }: { board: Board }) {
               <button type="button" onClick={() => add("video", node)}><Video size={17} aria-hidden />{t("Nút video")}</button>
             </div>}
           </div>}
-          {node.type !== "media" && <>
-            <div className="canvas-node-body" hidden={!promptOpen} style={{ width: panelWidth, marginLeft: -panelOverhang }}>
-              <CanvasPrompt open={promptOpen} node={{ ...node, inputs }} references={references} sending={busy || running} sendDisabled={!!pending}
+          {(node.type !== "media" || videoMedia) && <>
+            <div className="canvas-node-body" hidden={!promptOpen} style={{ width: panelWidth, marginLeft: panelShift }}>
+              <CanvasPrompt open={promptOpen} node={node.type === "media"
+                ? { prompt: node.prompt ?? [], inputs: mediaSource ? [mediaSource] : [] }
+                : { ...node, inputs }} references={references}
+                sending={node.type === "media" ? promptBusy || promptRunning : busy || running}
+                sendDisabled={node.type === "media" ? !!promptPending : !!pending}
+                accounts={node.type === "video" || videoMedia ? accounts : undefined} accountPref={node.accountPref || "auto"}
+                onAccountPref={node.type === "video" || videoMedia ? (accountPref) => change(() => editNodes(board.id, (nodes) => nodes.map((item) =>
+                  item.id === node.id ? { ...item, accountPref } : item), node.id)) : undefined}
                 onChange={(prompt) => change(() => editNodes(board.id, (nodes) => nodes.map((item) =>
-                  item.id === node.id && item.type !== "media" ? { ...item, prompt } : item), node.id))}
+                  item.id === node.id && (item.type !== "media" || item.media?.type === "video") ? { ...item, prompt } : item), node.id))}
                 onEnd={() => endEditGroup(board.id, node.id)}
-                onSend={(prompt) => void generate({ ...node, prompt }, inputs)} />
+                onSend={(prompt) => node.type === "media" ? void generateFromVideoMedia(node, prompt) : void generate({ ...node, prompt }, inputs)} />
             </div>
-            {mostRecent && !generating && (status?.job.state !== "completed" || status.job.errorMessage) && <div className="canvas-result">
+            {node.type !== "media" && mostRecent && !generating && (status?.job.state !== "completed" || status.job.errorMessage) && <div className="canvas-result">
               <div className="canvas-result-state">
                 {status?.job.state !== "completed" && <span>{status ? jobLabel(status.job.state) : t("Đang kiểm tra yêu cầu")}</span>}
                 {pending && <button type="button" disabled={busy || running} onClick={() => void generate(node, inputs, pending)}>

@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Image, Maximize2, Minimize2, Video, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@shared/i18n";
-import type { GenerationNode, Media, Prompt, Source } from "../lib/canvas";
+import type { Media, Prompt, Source } from "../lib/canvas";
 import { thumbUrl } from "../lib/ui";
 
 export type PromptReference = {
@@ -11,7 +11,7 @@ export type PromptReference = {
   media?: Media;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 };
 
 function ReferenceThumbnail({ reference }: { reference: PromptReference }) {
@@ -62,17 +62,21 @@ function chip(source: Source | undefined, key: string) {
   return element;
 }
 
-export function CanvasPrompt({ open, node, references, sending, sendDisabled, onChange, onEnd, onSend }: {
+export function CanvasPrompt({ open, node, references, sending, sendDisabled, accounts, accountPref, onAccountPref, onChange, onEnd, onSend }: {
   open: boolean;
-  node: GenerationNode;
+  node: { prompt: Prompt; inputs: Source[] };
   references: PromptReference[];
   sending: boolean;
   sendDisabled: boolean;
+  accounts?: { id: string; alias: string }[];
+  accountPref?: string;
+  onAccountPref?: (accountPref: string) => void;
   onChange: (parts: Prompt) => void;
   onEnd: () => void;
   onSend: (parts: Prompt) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const match = useRef<Range | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const written = useRef(node.prompt);
@@ -81,9 +85,24 @@ export function CanvasPrompt({ open, node, references, sending, sendDisabled, on
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     if (!open) setExpanded(false);
+    else editor.current?.focus();
   }, [open]);
   const [referenceKey, setReferenceKey] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ key: string; left: number; top: number } | null>(null);
   const selectedReference = references.find((reference) => reference.key === referenceKey);
+  const previewReference = preview ? references.find((reference) => reference.key === preview.key) : undefined;
+  useEffect(() => { if (!open) setPreview(null); }, [open]);
+  function showPreview(reference: PromptReference, thumb: HTMLElement) {
+    const root = wrap.current;
+    if (!root || !reference.media) return;
+    const scale = root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1;
+    const rootRect = root.getBoundingClientRect();
+    const thumbRect = thumb.getBoundingClientRect();
+    const width = 280;
+    const left = Math.max(0, Math.min((thumbRect.left - rootRect.left) / scale, root.offsetWidth - width));
+    const top = (thumbRect.bottom - rootRect.top) / scale + 8;
+    setPreview({ key: reference.key, left, top });
+  }
   const callbacks = useRef({ onChange, onEnd });
   callbacks.current = { onChange, onEnd };
   function flush() {
@@ -159,12 +178,14 @@ export function CanvasPrompt({ open, node, references, sending, sendDisabled, on
 
   const resizeLabel = expanded ? t("Thu gọn trình soạn thảo") : t("Mở rộng trình soạn thảo");
   const ResizeIcon = expanded ? Minimize2 : Maximize2;
-  return <div className={`canvas-prompt-wrap ${expanded ? "is-expanded" : ""}`} onPointerDown={(event) => event.stopPropagation()}>
+  return <div ref={wrap} className={`canvas-prompt-wrap ${expanded ? "is-expanded" : ""}`} onPointerDown={(event) => event.stopPropagation()}>
     <div className="canvas-prompt-top">
       <div className="canvas-prompt-references">
         {references.map((reference, index) => <button type="button" className="canvas-reference-thumb"
-          key={reference.key} title={reference.title} aria-label={`${index + 1} · ${reference.title}`}
+          key={reference.key} aria-label={`${index + 1} · ${reference.title}`}
           aria-pressed={reference.key === referenceKey}
+          onMouseEnter={(event) => showPreview(reference, event.currentTarget)}
+          onMouseLeave={() => setPreview(null)}
           onClick={() => setReferenceKey((key) => key === reference.key ? null : reference.key)}>
           <ReferenceThumbnail key={reference.media?.url ?? reference.key} reference={reference} />
           <span className="canvas-reference-number">{index + 1}</span>
@@ -176,14 +197,19 @@ export function CanvasPrompt({ open, node, references, sending, sendDisabled, on
         <ResizeIcon size={17} aria-hidden />
       </button>
     </div>
+    {preview && previewReference?.media && <div className="canvas-reference-preview" style={{ left: preview.left, top: preview.top }} aria-hidden>
+      {previewReference.type === "video"
+        ? <video src={previewReference.media.url} muted playsInline preload="metadata" />
+        : <img src={previewReference.media.url} alt="" />}
+    </div>}
     {selectedReference && <div className="canvas-reference-tools">
       <span title={selectedReference.title}>{selectedReference.title}</span>
       {selectedReference.onMoveUp && <button type="button" className="canvas-prompt-tool" title={t("Lên trên")} aria-label={t("Lên trên")} onClick={selectedReference.onMoveUp}><ArrowUp size={14} aria-hidden /></button>}
       {selectedReference.onMoveDown && <button type="button" className="canvas-prompt-tool" title={t("Xuống dưới")} aria-label={t("Xuống dưới")} onClick={selectedReference.onMoveDown}><ArrowDown size={14} aria-hidden /></button>}
-      <button type="button" className="canvas-prompt-tool" title={t("Ngắt kết nối")} aria-label={t("Ngắt kết nối")} onClick={() => {
-        selectedReference.onRemove();
+      {selectedReference.onRemove && <button type="button" className="canvas-prompt-tool" title={t("Ngắt kết nối")} aria-label={t("Ngắt kết nối")} onClick={() => {
+        selectedReference.onRemove?.();
         setReferenceKey(null);
-      }}><X size={15} aria-hidden /></button>
+      }}><X size={15} aria-hidden /></button>}
     </div>}
     <div
       ref={editor}
@@ -235,6 +261,12 @@ export function CanvasPrompt({ open, node, references, sending, sendDisabled, on
       </button>) : <p>{t("Không có tệp đã nối phù hợp")}</p>}
     </div>}
     <div className="canvas-prompt-footer">
+      {onAccountPref && <select className="canvas-account" aria-label={t("Tài khoản")}
+        value={accountPref && (accountPref === "auto" || accounts?.some((account) => account.id === accountPref)) ? accountPref : "auto"}
+        onChange={(event) => onAccountPref(event.target.value)}>
+        <option value="auto">{t("Tự động")}</option>
+        {(accounts ?? []).map((account) => <option key={account.id} value={account.id}>{account.alias}</option>)}
+      </select>}
       <button type="button" className="canvas-generate" aria-label={t("Gửi")} title={t("Gửi")}
         disabled={!hasDraft || composing || sending || sendDisabled} aria-busy={sending}
         onClick={() => {

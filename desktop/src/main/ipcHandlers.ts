@@ -215,7 +215,7 @@ export class IpcDispatcher {
         // Old Canvas requests used the plain UUID. If already accepted, keep reconciling that same job.
         const existing = canvas ? c.repo.jobsByClientRequest(clientRequestId).filter((job) => !job.apiKeyId) : [];
         const ids = existing.length ? existing.map((job) => job.id) : await c.createJobs(canvas
-          ? { ...i, clientRequestId: canvasJobRequestId(clientRequestId), repeat: 1, accountPref: "auto" } as never
+          ? { ...i, clientRequestId: canvasJobRequestId(clientRequestId), repeat: 1, accountPref: typeof a.accountPref === "string" && a.accountPref ? a.accountPref : "auto" } as never
           : i as never);
         // §5: the new card must show ≤ 100 ms after Send, so skip the 100 ms event coalescing for this one.
         this.sh.flushEvents?.();
@@ -336,6 +336,8 @@ export class IpcDispatcher {
         return c.removeAccount(a.id, !!a.force);
       case "account.setMediaWhenStaffed":
         return c.setMediaWhenStaffed(a.id, !!a.on);
+      case "account.setVideoQuotaExhausted":
+        return c.setVideoQuotaExhausted(a.id, String(a.exhaustedOn));
       case "account.pause":
         return c.pauseAccount(a.id);
       case "account.resume":

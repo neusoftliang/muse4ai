@@ -2,8 +2,9 @@ import { AppWindow, Check, Eye, Gauge, Globe, IdCard, LogIn, MonitorPlay, MoreHo
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CAPABILITY_LABEL } from "@shared/capabilities";
 import { QUOTA_TIER_CHIP, quotaView } from "@shared/quota";
+import { parseVideoQuotaDate, videoQuotaDaysLeft } from "@shared/videoQuota";
 import { ALIAS_MAX } from "@shared/constants";
-import { formatLatency, formatNumber, formatTime } from "@shared/format";
+import { dayKey, formatLatency, formatNumber, formatTime } from "@shared/format";
 import type { Account, CapabilityKey, Proxy } from "@shared/types";
 import { validateAlias } from "@shared/validate";
 import { namesSummary, proxyUsers, SYSTEM_PROXY_ID } from "@shared/proxyShare";
@@ -13,6 +14,7 @@ import { ProxyPicker } from "../components/ProxyPicker";
 import { Confirm, Dialog, Menu } from "../components/Overlay";
 import { Button, Empty, Field, IconButton, Pill, SectionTitle, Spinner, Switch, TextInput } from "../components/ui";
 import { act, call } from "../lib/api";
+import { useNow } from "../lib/hooks";
 import { useEmployees } from "../lib/employees";
 import { navigate, useRoute } from "../lib/router";
 import { pushToast, useUi, type LoginProgressView } from "../lib/store";
@@ -144,6 +146,9 @@ function AccountCard({ account: a, proxy, sharedWith, highlight, onRename, onPro
   const caps = (Object.keys(CAPABILITY_LABEL) as CapabilityKey[]).filter((k) => !k.startsWith("vibes.") && a.capabilities[k]);
   const qv = quotaView(a.quota, Date.now());
   const quotaChip = a.state !== "limit_reached" && !qv.stale ? QUOTA_TIER_CHIP[qv.tier] : undefined;
+  const [videoQuotaOpen, setVideoQuotaOpen] = useState(false);
+  const now = useNow(60_000);
+  const videoDaysLeft = videoQuotaDaysLeft(a.videoQuotaExhaustedOn, now);
   return (
     <article className={cx("glass-card flex flex-col gap-4 rounded-lg p-5 transition-shadow", highlight && "ring-2 ring-accent")} aria-label={`${a.alias} — ${st.label}`}>
       <header className="flex items-start gap-4">
@@ -155,6 +160,17 @@ function AccountCard({ account: a, proxy, sharedWith, highlight, onRename, onPro
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Pill tone={st.tone}>{st.label}</Pill>
             {quotaChip && <Pill tone="attention">{t(quotaChip)}</Pill>}
+            <button
+              type="button"
+              onClick={() => setVideoQuotaOpen(true)}
+              aria-label={t("Hạn mức video của {alias}", { alias: a.alias })}
+              className={cx(
+                "inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
+                videoDaysLeft > 0 ? "bg-attention-soft text-attention-ink" : "bg-ok-soft text-ok-ink",
+              )}
+            >
+              {videoDaysLeft > 0 ? t("Hạn mức video còn {days} ngày nữa mới dùng được", { days: videoDaysLeft }) : t("Hạn mức video còn dùng được")}
+            </button>
             {a.lastActiveAt && <span className="text-xs text-ink-2">{t("Hoạt động {lastActiveAt}", { lastActiveAt: formatTime(a.lastActiveAt) })}</span>}
           </div>
           {a.stateNote && <p className="mt-1.5 line-clamp-2 text-sm text-ink-2">{t(a.stateNote)}</p>}
@@ -263,7 +279,56 @@ function AccountCard({ account: a, proxy, sharedWith, highlight, onRename, onPro
         )}
         {a.state === "checkpoint" && <span className="self-center text-xs text-attention-ink">{t("Mở Điều khiển để tự xác minh trên Muse")}</span>}
       </footer>
+      {videoQuotaOpen && <VideoQuotaDialog account={a} onClose={() => setVideoQuotaOpen(false)} />}
     </article>
+  );
+}
+
+function VideoQuotaDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const now = Date.now();
+  const currentDays = videoQuotaDaysLeft(account.videoQuotaExhaustedOn, now);
+  const [day, setDay] = useState(currentDays > 0 && account.videoQuotaExhaustedOn ? account.videoQuotaExhaustedOn : dayKey(now));
+  const [busy, setBusy] = useState(false);
+  const parsed = parseVideoQuotaDate(day);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("Thời điểm hết hạn mức video của {alias}", { alias: account.alias })}
+      width={440}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("Huỷ")}
+          </Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!parsed}
+            onClick={async () => {
+              if (!parsed) return;
+              setBusy(true);
+              const r = await act("account.setVideoQuotaExhausted", { id: account.id, exhaustedOn: parsed });
+              setBusy(false);
+              if (r) onClose();
+            }}
+          >
+            {t("Xác nhận")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Field label={t("Ngày hết hạn mức video")} htmlFor={`vq-${account.id}`} hint={t("Nhập ngày theo dạng 2027-09-08")} error={day && !parsed ? t("Ngày không hợp lệ") : null}>
+          <div className="flex items-center gap-2">
+            <TextInput id={`vq-${account.id}`} value={day} onChange={(e) => setDay(e.target.value)} invalid={!!day && !parsed} placeholder="2027-09-08" data-autofocus />
+            <Button size="sm" onClick={() => setDay(dayKey(Date.now()))}>
+              {t("Đặt là hôm nay")}
+            </Button>
+          </div>
+        </Field>
+      </div>
+    </Dialog>
   );
 }
 

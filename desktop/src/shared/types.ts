@@ -221,6 +221,8 @@ export interface Account {
   uiMaxConcurrent: number;
   /** Build 4.0 (AC-ROT-01…03): keep making images/videos on this account while an employee is attached. Off by default. */
   mediaWhenStaffed: boolean;
+  /** Local calendar day (`YYYY-MM-DD`) the video quota ran out; null = available. Waiting lasts 7 days after this day. */
+  videoQuotaExhaustedOn: string | null;
   /** Runtime view (path in use, HTTP health, counts); filled by the coordinator, never stored. */
   execution?: AccountExecution;
   createdAt: number;
